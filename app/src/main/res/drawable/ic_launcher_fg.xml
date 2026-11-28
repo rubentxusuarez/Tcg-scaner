@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dos cartas superpuestas con un marco de escaneo -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#5C6BC0"
+        android:pathData="M38,30 L62,26 Q65,25.5 65.5,28.5 L71,70 Q71.5,73 68.5,73.5 L44.5,77.5 Q41.5,78 41,75 L35.5,33.5 Q35,30.5 38,30 Z" />
+    <path
+        android:fillColor="#FFC107"
+        android:pathData="M44,34 L66,34 Q69,34 69,37 L69,77 Q69,80 66,80 L44,80 Q41,80 41,77 L41,37 Q41,34 44,34 Z" />
+    <path
+        android:fillColor="#1B1F3B"
+        android:pathData="M45,38 L65,38 L65,58 L45,58 Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M30,36 L30,28 L38,28 M70,28 L78,28 L78,36 M78,72 L78,80 L70,80 M38,80 L30,80 L30,72" />
+</vector>
