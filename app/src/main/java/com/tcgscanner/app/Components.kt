@@ -1,0 +1,284 @@
+package com.tcgscanner.app
+
+import android.app.Application
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.compose.AsyncImage
+import coil.decode.SvgDecoder
+
+/** Application: cargador de imágenes con soporte SVG (iconos de edición de Scryfall). */
+class TcgApp : Application(), ImageLoaderFactory {
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .components { add(SvgDecoder.Factory()) }
+        .crossfade(true)
+        .build()
+}
+
+// ---------------------------------------------------------------- Colores
+
+val Amber = Color(0xFFFFB020)
+val Bg = Color(0xFF0E0E10)
+val Panel = Color(0xFF1C1C20)
+val Panel2 = Color(0xFF2A2A30)
+val Muted = Color(0xFF9A9AA2)
+val Up = Color(0xFF66BB6A)
+val Down = Color(0xFFEF5350)
+
+val AppColors = darkColorScheme(
+    primary = Amber,
+    onPrimary = Color(0xFF1A1200),
+    secondary = Color(0xFFFFD27A),
+    background = Bg,
+    surface = Panel,
+    surfaceVariant = Panel2,
+    onSurface = Color(0xFFF2F2F2),
+    onSurfaceVariant = Muted,
+    secondaryContainer = Color(0xFF4A3A14),
+    onSecondaryContainer = Amber,
+)
+
+val BINDER_COLORS = listOf(
+    Color(0xFFFF7043), Color(0xFFEF5350), Color(0xFF26C6DA), Color(0xFF66BB6A),
+    Color(0xFFAB47BC), Color(0xFFFFCA28), Color(0xFF5C6BC0), Color(0xFF8D6E63),
+)
+
+fun binderColor(i: Int) = BINDER_COLORS[((i % BINDER_COLORS.size) + BINDER_COLORS.size) % BINDER_COLORS.size]
+
+// ---------------------------------------------------------------- Comunes
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
+    CenterAlignedTopAppBar(
+        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Bg),
+        title = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+        },
+        navigationIcon = {
+            if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Atrás") }
+        },
+        actions = { actions() },
+    )
+}
+
+@Composable
+fun GameSelector(selected: Game, onSelect: (Game) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(Game.entries) { g ->
+            FilterChip(
+                selected = g == selected,
+                onClick = { onSelect(g) },
+                label = { Text(g.short) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Amber, selectedLabelColor = Color.Black,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(), color = Amber, fontWeight = FontWeight.Bold,
+        style = MaterialTheme.typography.labelLarge, modifier = modifier.padding(vertical = 8.dp),
+    )
+}
+
+@Composable
+fun EmptyState(text: String) {
+    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = Muted, textAlign = TextAlign.Center)
+    }
+}
+
+/** Carta en cuadrícula, con el precio superpuesto como en los gestores de colección. */
+@Composable
+fun CardTile(card: Card, foil: Boolean = false, quantity: Int? = null, onClick: () -> Unit) {
+    Column(Modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
+            AsyncImage(
+                model = card.imageUrl, contentDescription = card.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f)
+                    .clip(RoundedCornerShape(8.dp)).background(Panel2),
+            )
+            val price = if (foil) card.foilPrice ?: card.price else card.price
+            if (price != null) {
+                Row(
+                    Modifier.align(Alignment.BottomStart).padding(4.dp)
+                        .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.75f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (foil) {
+                        Box(Modifier.size(14.dp).clip(CircleShape).background(Amber), contentAlignment = Alignment.Center) {
+                            Text("F", fontSize = 9.sp, color = Color.Black, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.width(3.dp))
+                    }
+                    Text(formatPrice(price, card.currency), fontSize = 11.sp, color = Color.White)
+                }
+            }
+            if (quantity != null && quantity > 0) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(4.dp).clip(RoundedCornerShape(6.dp))
+                        .background(Amber).padding(horizontal = 6.dp, vertical = 1.dp),
+                ) { Text("×$quantity", fontSize = 11.sp, color = Color.Black, fontWeight = FontWeight.Bold) }
+            }
+        }
+        Text(
+            card.name, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+        )
+    }
+}
+
+/** Anillo con el valor total, repartido por segmentos de colores. */
+@Composable
+fun ValueRing(segments: List<Pair<Float, Color>>, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize().padding(6.dp)) {
+            val stroke = 9.dp.toPx()
+            val d = size.minDimension - stroke
+            val topLeft = Offset((size.width - d) / 2, (size.height - d) / 2)
+            val total = segments.sumOf { it.first.toDouble() }.toFloat()
+            if (total <= 0f) {
+                drawArc(Panel2, 0f, 360f, false, topLeft, Size(d, d), style = Stroke(stroke))
+            } else {
+                var start = -90f
+                for ((v, c) in segments) {
+                    val sweep = 360f * v / total
+                    drawArc(c, start, (sweep - 2f).coerceAtLeast(0.5f), false, topLeft, Size(d, d),
+                        style = Stroke(stroke, cap = StrokeCap.Butt))
+                    start += sweep
+                }
+            }
+        }
+        content()
+    }
+}
+
+/** Texto de variación: "+1,23 € (+37,4 %)" en verde o rojo. */
+@Composable
+fun ChangeText(now: Double, before: Double, currency: String, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodySmall) {
+    val diff = now - before
+    if (before <= 0.0 || kotlin.math.abs(diff) < 0.005) return
+    val pct = diff / before * 100
+    val sign = if (diff > 0) "+" else "−"
+    Text(
+        "$sign${formatPrice(kotlin.math.abs(diff), currency)} (${sign}${String.format(java.util.Locale("es", "ES"), "%.1f", kotlin.math.abs(pct))} %)",
+        color = if (diff > 0) Up else Down, style = style,
+    )
+}
+
+// ---------------------------------------------------------------- Maná / colores
+
+private val MANA_COLORS = mapOf(
+    "W" to Color(0xFFF8F1D0), "U" to Color(0xFF3FA2DB), "B" to Color(0xFF6B5E62),
+    "R" to Color(0xFFE5583F), "G" to Color(0xFF2E9E5B), "C" to Color(0xFFBDB6B0),
+)
+
+fun colorFor(name: String): Color = when (name.lowercase()) {
+    "w", "white" -> MANA_COLORS["W"]!!
+    "u", "blue" -> MANA_COLORS["U"]!!
+    "b", "black" -> MANA_COLORS["B"]!!
+    "r", "red" -> MANA_COLORS["R"]!!
+    "g", "green" -> MANA_COLORS["G"]!!
+    "amber", "yellow", "order" -> Color(0xFFF1C40F)
+    "amethyst", "purple", "chaos" -> Color(0xFF8E44AD)
+    "emerald", "calm" -> Color(0xFF27AE60)
+    "ruby", "fury" -> Color(0xFFC0392B)
+    "sapphire", "mind" -> Color(0xFF2E86C1)
+    "steel" -> Color(0xFF95A5A6)
+    "body" -> Color(0xFFE08A2B)
+    else -> Muted
+}
+
+/** Coste de maná "{2}{U}{U}" dibujado como círculos de color. */
+@Composable
+fun ManaCost(cost: String, size: Int = 18) {
+    val symbols = Regex("""\{([^}]+)\}""").findAll(cost).map { it.groupValues[1] }.toList()
+    if (symbols.isEmpty()) {
+        if (cost.isNotBlank()) Text(cost, color = Muted, style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (s in symbols) {
+            if (s == "//") { Text(" // ", color = Muted); continue }
+            val key = s.firstOrNull { it in "WUBRGC" }?.toString()
+            val bg = if (key != null && s.length == 1) MANA_COLORS[key]!! else if (key != null) MANA_COLORS[key]!! else Color(0xFFCAC5C0)
+            Box(Modifier.size(size.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+                Text(
+                    if (key != null && s.length == 1) "" else s.replace("/", ""),
+                    fontSize = (size * 0.55).sp, color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ColorDots(colors: List<String>) {
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        colors.take(5).forEach {
+            Box(Modifier.size(14.dp).clip(CircleShape).background(colorFor(it)))
+        }
+    }
+}
+
+@Composable
+fun Pad(h: Int = 8) = Spacer(Modifier.height(h.dp))

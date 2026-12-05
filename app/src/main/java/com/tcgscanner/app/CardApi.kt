@@ -22,7 +22,7 @@ object CardApi {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -31,7 +31,7 @@ object CardApi {
     private fun get(url: String): String? {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "TCGScanner/1.0 (Android)")
+            .header("User-Agent", "TCGScanner/2.0 (Android)")
             .header("Accept", "application/json, text/html;q=0.9, */*;q=0.8")
             .build()
         client.newCall(req).execute().use { resp ->
@@ -49,47 +49,140 @@ object CardApi {
         }
     }
 
-    /** Resuelve lo que ha leído el escáner. Lista vacía = no encontrada. */
-    suspend fun lookup(q: ScanQuery): List<Card> = withContext(Dispatchers.IO) {
+    private fun JSONArray?.objects(limit: Int = Int.MAX_VALUE): List<JSONObject> {
+        if (this == null) return emptyList()
+        return (0 until minOf(length(), limit)).mapNotNull { optJSONObject(it) }
+    }
+
+    private suspend fun <T> io(default: T, block: () -> T): T = withContext(Dispatchers.IO) {
         try {
-            when (q) {
-                is ScanQuery.ByCode -> when (q.game) {
-                    Game.MTG -> mtgByCode(q.set, q.number, q.lang)
-                    Game.ONE_PIECE -> onePieceByCode(q.code)
-                    Game.LORCANA -> lorcanaByCode(q.set, q.number)
-                    Game.RIFTBOUND -> riftboundByCode(q.code)
-                    Game.DBFW -> dbfwByCode(q.code)
-                }
-                is ScanQuery.ByName -> searchByName(q.game, q.name, fuzzy = true)
-            }
+            block()
         } catch (e: Exception) {
-            emptyList()
+            default
         }
     }
 
+    // ================================================================ Público
+
+    /** Resuelve lo que ha leído el escáner. Lista vacía = no encontrada. */
+    suspend fun lookup(q: ScanQuery): List<Card> = io(emptyList()) { lookupBlocking(q) }
+
+    private fun lookupBlocking(q: ScanQuery): List<Card> = when (q) {
+        is ScanQuery.ByCode -> when (q.game) {
+            Game.MTG -> mtgByCode(q.set, q.number, q.lang)
+            Game.ONE_PIECE -> onePieceByCode(q.code)
+            Game.LORCANA -> lorcanaByCode(q.set, q.number)
+            Game.RIFTBOUND -> riftboundByCode(q.code)
+            Game.DBFW -> dbfwByCode(q.code)
+        }
+        is ScanQuery.ByName -> searchByName(q.game, q.name, fuzzy = true)
+    }
+
     /** Búsqueda manual: acepta códigos o nombres. */
-    suspend fun search(game: Game, text: String): List<Card> = withContext(Dispatchers.IO) {
+    suspend fun search(game: Game, text: String): List<Card> = io(emptyList()) {
         val typed = Parsers.parseTyped(game, text)
-        try {
-            if (typed != null) {
-                val found = lookup(typed)
-                if (found.isNotEmpty()) return@withContext found
-            }
-            searchByName(game, text.trim(), fuzzy = false)
-        } catch (e: Exception) {
-            emptyList()
+        val byCode = if (typed != null) lookupBlocking(typed) else emptyList()
+        byCode.ifEmpty { searchByName(game, text.trim(), fuzzy = false) }
+    }
+
+    /** Ediciones de un juego, de la más nueva a la más antigua. */
+    suspend fun sets(game: Game): List<SetInfo> = io(emptyList()) {
+        when (game) {
+            Game.MTG -> mtgSets()
+            Game.ONE_PIECE -> onePieceSets()
+            Game.LORCANA -> lorcanaSets()
+            Game.RIFTBOUND -> riftboundSets()
+            Game.DBFW -> emptyList()
+        }
+    }
+
+    suspend fun setCards(set: SetInfo): List<Card> = io(emptyList()) {
+        when (set.game) {
+            Game.MTG -> mtgPaged("https://api.scryfall.com/cards/search?q=${enc("e:" + set.code)}&unique=prints&order=set", 10)
+            Game.ONE_PIECE -> onePieceSetCards(set.code)
+            Game.LORCANA -> (getJson("https://api.lorcast.com/v0/sets/${enc(set.code)}/cards") as? JSONArray)
+                .objects().map { lorcanaCard(it) }
+            Game.RIFTBOUND -> riftboundPaged("https://api.riftcodex.com/cards?set_id=${enc(set.code)}&sort=collector_number&size=100", 6)
+            Game.DBFW -> emptyList()
+        }
+    }
+
+    /** Todas las impresiones/versiones de la misma carta. */
+    suspend fun versions(card: Card): List<Card> = io(emptyList()) {
+        val name = card.oracleName.ifBlank { card.name }
+        when (card.game) {
+            Game.MTG -> mtgPaged(
+                "https://api.scryfall.com/cards/search?q=${enc("!\"$name\"")}&unique=prints&order=released", 3,
+            )
+            Game.ONE_PIECE -> onePieceByCode(card.number.ifBlank { card.setCode })
+            Game.LORCANA -> lorcanaSearch(name).filter { (it.oracleName.ifBlank { it.name }) == name }
+            Game.RIFTBOUND -> riftboundList(getJson("https://api.riftcodex.com/cards/name?exact=${enc(name)}&size=50"))
+            Game.DBFW -> emptyList()
+        }.ifEmpty { listOf(card) }
+    }
+
+    /** Legalidades y reglas (solo hay datos completos para Magic). */
+    suspend fun extras(card: Card): CardExtras = io(CardExtras()) {
+        if (card.game != Game.MTG || card.apiId.isBlank()) return@io CardExtras()
+        val o = getJson("https://api.scryfall.com/cards/${enc(card.apiId)}") as? JSONObject
+        val leg = o?.optJSONObject("legalities")
+        val legalities = MTG_FORMATS.mapNotNull { (key, label) ->
+            leg?.optStringOrNull(key)?.let { label to it }
+        }
+        val rulingsJson = getJson("https://api.scryfall.com/cards/${enc(card.apiId)}/rulings") as? JSONObject
+        val rulings = rulingsJson?.optJSONArray("data").objects().map {
+            Ruling(it.optString("published_at"), it.optString("comment"))
+        }
+        CardExtras(legalities, rulings)
+    }
+
+    /** Vuelve a descargar la carta para tener el precio al día. */
+    suspend fun refresh(card: Card): Card? = io(null) {
+        when (card.game) {
+            Game.MTG -> (getJson("https://api.scryfall.com/cards/${enc(card.apiId)}") as? JSONObject)?.let { mtgCard(it) }
+            Game.LORCANA -> lorcanaByCode(card.setCode, card.number).firstOrNull()
+            Game.ONE_PIECE -> onePieceByCode(card.number).firstOrNull { it.key == card.key }
+            Game.RIFTBOUND -> riftboundByCode(card.number).firstOrNull { it.key == card.key }
+            Game.DBFW -> dbfwByCode(card.number).firstOrNull()
         }
     }
 
     private fun searchByName(game: Game, name: String, fuzzy: Boolean): List<Card> = when (game) {
         Game.MTG -> if (fuzzy) mtgFuzzy(name) else mtgSearch(name)
         Game.LORCANA -> lorcanaSearch(name)
-        Game.RIFTBOUND -> riftboundByName(name)
-        // Para estos juegos el escáner lee el código; la búsqueda por nombre no está disponible.
+        Game.RIFTBOUND -> riftboundList(getJson("https://api.riftcodex.com/cards/name?fuzzy=${enc(name)}&size=50"))
+        // Para estos juegos se busca por código.
         Game.ONE_PIECE, Game.DBFW -> emptyList()
     }
 
-    // ---------------------------------------------------------------- Magic
+    // ================================================================ Magic
+
+    private val MTG_FORMATS = listOf(
+        "standard" to "Standard", "pioneer" to "Pioneer", "modern" to "Modern", "legacy" to "Legacy",
+        "vintage" to "Vintage", "commander" to "Commander", "pauper" to "Pauper", "brawl" to "Brawl",
+        "standardbrawl" to "Standard Brawl", "historic" to "Historic", "explorer" to "Explorer",
+        "timeless" to "Timeless", "alchemy" to "Alchemy", "penny" to "Penny", "oathbreaker" to "Oathbreaker",
+        "paupercommander" to "Pauper Cmdr.", "duel" to "Duel Cmdr.", "premodern" to "Premodern",
+        "oldschool" to "Old School", "predh" to "PreDH", "gladiator" to "Gladiator", "future" to "Future",
+    )
+
+    private val MTG_SET_TYPES = setOf(
+        "core", "expansion", "masters", "draft_innovation", "commander", "starter", "funny",
+        "duel_deck", "from_the_vault", "premium_deck", "spellbook", "arsenal", "box", "planechase", "archenemy",
+    )
+
+    private fun mtgSets(): List<SetInfo> {
+        val o = getJson("https://api.scryfall.com/sets") as? JSONObject ?: return emptyList()
+        return o.optJSONArray("data").objects()
+            .filter { !it.optBoolean("digital") && it.optString("set_type") in MTG_SET_TYPES && it.optInt("card_count") > 0 }
+            .sortedByDescending { it.optString("released_at") }
+            .map {
+                SetInfo(
+                    Game.MTG, it.optString("code"), it.optString("name"),
+                    it.optString("released_at"), it.optInt("card_count"), it.optStringOrNull("icon_svg_uri"),
+                )
+            }
+    }
 
     private fun mtgByCode(set: String, number: String, lang: String): List<Card> {
         val base = "https://api.scryfall.com/cards/${enc(set.lowercase())}/${enc(number)}"
@@ -102,45 +195,99 @@ object CardApi {
         val o = getJson("https://api.scryfall.com/cards/named?fuzzy=${enc(name)}") as? JSONObject
         if (o != null && o.optString("object") == "card") return listOf(mtgCard(o))
         // Puede ser una carta en otro idioma: búsqueda por nombre impreso
-        return mtgSearch(name, anyLang = true).take(1)
+        return mtgSearch("\"$name\" lang:any").take(1)
     }
 
-    private fun mtgSearch(name: String, anyLang: Boolean = false): List<Card> {
-        val q = if (anyLang) "\"$name\" lang:any" else name
-        val o = getJson(
-            "https://api.scryfall.com/cards/search?q=${enc(q)}&unique=prints&order=released"
-        ) as? JSONObject ?: return emptyList()
-        val data = o.optJSONArray("data") ?: return emptyList()
-        return (0 until minOf(data.length(), 40)).map { mtgCard(data.getJSONObject(it)) }
+    private fun mtgSearch(q: String): List<Card> =
+        mtgPaged("https://api.scryfall.com/cards/search?q=${enc(q)}&order=name", 1)
+
+    private fun mtgPaged(firstUrl: String, maxPages: Int): List<Card> {
+        val out = mutableListOf<Card>()
+        var url: String? = firstUrl
+        var pages = 0
+        while (url != null && pages < maxPages) {
+            val o = getJson(url) as? JSONObject ?: break
+            o.optJSONArray("data").objects().forEach { out += mtgCard(it) }
+            url = if (o.optBoolean("has_more")) o.optStringOrNull("next_page") else null
+            pages++
+            if (url != null) Thread.sleep(100) // Scryfall pide no más de 10 peticiones/s
+        }
+        return out
     }
 
     private fun mtgCard(o: JSONObject): Card {
-        val image = o.optJSONObject("image_uris")?.optString("normal")
-            ?: o.optJSONArray("card_faces")?.optJSONObject(0)
-                ?.optJSONObject("image_uris")?.optString("normal")
+        val faces = o.optJSONArray("card_faces").objects()
+        val front = faces.firstOrNull()
+        val imgs = o.optJSONObject("image_uris") ?: front?.optJSONObject("image_uris")
         val prices = o.optJSONObject("prices")
-        val eur = prices?.optStringOrNull("eur")?.toDoubleOrNull()
-        val eurFoil = prices?.optStringOrNull("eur_foil")?.toDoubleOrNull()
-        val usd = prices?.optStringOrNull("usd")?.toDoubleOrNull()
-        val usdFoil = prices?.optStringOrNull("usd_foil")?.toDoubleOrNull()
-        val useEur = eur != null || eurFoil != null || (usd == null && usdFoil == null)
+        fun p(k: String) = prices?.optStringOrNull(k)?.toDoubleOrNull()
+        val cm = PriceRow("Cardmarket", p("eur"), p("eur_foil") ?: p("eur_etched"), "EUR")
+        val tcg = PriceRow("TCGplayer", p("usd"), p("usd_foil") ?: p("usd_etched"), "USD")
+        val rows = if (cm.normal == null && cm.foil == null && (tcg.normal != null || tcg.foil != null))
+            listOf(tcg, cm) else listOf(cm, tcg)
+
+        fun field(k: String): String = o.optStringOrNull(k)
+            ?: faces.mapNotNull { it.optStringOrNull(k) }.joinToString("\n//\n")
+        val stats = when {
+            o.has("power") -> o.optString("power") + "/" + o.optString("toughness")
+            o.has("loyalty") -> "Lealtad " + o.optString("loyalty")
+            front?.has("power") == true -> front.optString("power") + "/" + front.optString("toughness")
+            front?.has("loyalty") == true -> "Lealtad " + front.optString("loyalty")
+            else -> ""
+        }
+        val colorsArr = o.optJSONArray("colors") ?: front?.optJSONArray("colors") ?: o.optJSONArray("color_identity")
+        val colors = (0 until (colorsArr?.length() ?: 0)).map { colorsArr!!.getString(it) }
         val printed = o.optStringOrNull("printed_name")
+        val set = o.optString("set").uppercase()
         return Card(
             game = Game.MTG,
             key = "mtg:" + o.optString("id"),
             name = printed ?: o.optString("name"),
-            setName = o.optString("set_name") + " (" + o.optString("set").uppercase() + ")",
+            setName = o.optString("set_name"),
             number = o.optString("collector_number"),
+            setCode = set,
             rarity = o.optString("rarity"),
-            imageUrl = image,
-            price = if (useEur) eur else usd,
-            foilPrice = if (useEur) eurFoil else usdFoil,
-            currency = if (useEur) "EUR" else "USD",
+            imageUrl = imgs?.optStringOrNull("normal"),
+            artUrl = imgs?.optStringOrNull("art_crop"),
+            prices = rows,
             url = o.optStringOrNull("scryfall_uri"),
+            typeLine = o.optStringOrNull("printed_type_line") ?: field("type_line"),
+            cost = field("mana_cost"),
+            text = o.optStringOrNull("printed_text") ?: field("oracle_text"),
+            flavor = field("flavor_text"),
+            stats = stats,
+            colors = colors,
+            artist = o.optString("artist"),
+            oracleName = o.optString("name"),
+            apiId = o.optString("id"),
+            manaValue = o.optDoubleOrNull("cmc"),
         )
     }
 
-    // ------------------------------------------------------------ One Piece
+    // ============================================================ One Piece
+
+    private fun onePieceSets(): List<SetInfo> {
+        val sets = (getJson("https://optcgapi.com/api/allSets/") as? JSONArray).objects().map {
+            SetInfo(Game.ONE_PIECE, "set:" + it.optString("set_id"), it.optString("set_name") + " (" + it.optString("set_id") + ")")
+        }
+        val decks = (getJson("https://optcgapi.com/api/allDecks/") as? JSONArray).objects().mapNotNull {
+            val id = it.optStringOrNull("structure_deck_id") ?: it.optStringOrNull("deck_id") ?: it.optStringOrNull("set_id")
+                ?: return@mapNotNull null
+            val name = it.optStringOrNull("structure_deck_name") ?: it.optStringOrNull("deck_name") ?: it.optString("set_name")
+            SetInfo(Game.ONE_PIECE, "deck:$id", "$name ($id)")
+        }
+        // Las más nuevas primero (OP-12 antes que OP-01)
+        return sets.sortedByDescending { it.code } + decks.sortedByDescending { it.code }
+    }
+
+    private fun onePieceSetCards(code: String): List<Card> {
+        val kind = code.substringBefore(':')
+        val id = code.substringAfter(':')
+        val ep = if (kind == "deck") "decks" else "sets"
+        return (getJson("https://optcgapi.com/api/$ep/${enc(id)}/") as? JSONArray).objects()
+            .map { onePieceCard(it) }
+            .sortedBy { it.number }
+    }
 
     private fun onePieceByCode(code: String): List<Card> {
         val endpoints = if (code.startsWith("ST")) listOf("decks", "sets", "promos")
@@ -148,28 +295,53 @@ object CardApi {
         else listOf("sets", "decks", "promos")
         for (ep in endpoints) {
             val arr = getJson("https://optcgapi.com/api/$ep/card/${enc(code)}/") as? JSONArray ?: continue
-            val cards = (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val id = o.optString("card_image_id").ifBlank { o.optString("card_set_id") }
-                Card(
-                    game = Game.ONE_PIECE,
-                    key = "op:$id",
-                    name = o.optString("card_name"),
-                    setName = o.optString("set_name"),
-                    number = o.optString("card_set_id"),
-                    rarity = o.optString("rarity"),
-                    imageUrl = o.optStringOrNull("card_image"),
-                    price = o.optDoubleOrNull("market_price"),
-                    currency = "USD",
-                    url = "https://www.cardmarket.com/es/OnePiece/Products/Search?searchString=${enc(code)}",
-                )
-            }
+            val cards = arr.objects().map { onePieceCard(it) }
             if (cards.isNotEmpty()) return cards
         }
         return emptyList()
     }
 
-    // -------------------------------------------------------------- Lorcana
+    private fun onePieceCard(o: JSONObject): Card {
+        val id = o.optString("card_image_id").ifBlank { o.optString("card_set_id") }
+        val code = o.optString("card_set_id")
+        val stats = listOfNotNull(
+            o.optStringOrNull("card_power")?.let { "Poder $it" },
+            o.optStringOrNull("counter_amount")?.takeIf { it != "0" }?.let { "Counter $it" },
+            o.optStringOrNull("life")?.let { "Vida $it" },
+        ).joinToString(" · ")
+        val type = listOfNotNull(
+            o.optStringOrNull("card_type"), o.optStringOrNull("attribute"), o.optStringOrNull("sub_types"),
+        ).joinToString(" — ")
+        return Card(
+            game = Game.ONE_PIECE,
+            key = "op:$id",
+            name = o.optString("card_name"),
+            setName = o.optString("set_name"),
+            number = code,
+            setCode = o.optString("set_id"),
+            rarity = o.optString("rarity"),
+            imageUrl = o.optStringOrNull("card_image"),
+            prices = listOf(PriceRow("TCGplayer", o.optDoubleOrNull("market_price"), null, "USD")),
+            url = "https://www.cardmarket.com/es/OnePiece/Products/Search?searchString=${enc(code)}",
+            typeLine = type,
+            cost = o.optStringOrNull("card_cost")?.let { "Coste $it" } ?: "",
+            text = o.optString("card_text"),
+            stats = stats,
+            colors = o.optString("card_color").split(" ", "/").filter { it.isNotBlank() },
+            oracleName = o.optString("card_name"),
+            apiId = id,
+            manaValue = o.optDoubleOrNull("card_cost"),
+        )
+    }
+
+    // ============================================================== Lorcana
+
+    private fun lorcanaSets(): List<SetInfo> {
+        val o = getJson("https://api.lorcast.com/v0/sets") as? JSONObject ?: return emptyList()
+        return o.optJSONArray("results").objects()
+            .map { SetInfo(Game.LORCANA, it.optString("code"), it.optString("name"), it.optString("released_at")) }
+            .sortedByDescending { it.released }
+    }
 
     private fun lorcanaByCode(set: String, number: String): List<Card> {
         val o = getJson("https://api.lorcast.com/v0/cards/${enc(set)}/${enc(number)}") as? JSONObject
@@ -179,38 +351,78 @@ object CardApi {
     private fun lorcanaSearch(name: String): List<Card> {
         val o = getJson("https://api.lorcast.com/v0/cards/search?q=${enc(name)}") as? JSONObject
             ?: return emptyList()
-        val arr = o.optJSONArray("results") ?: return emptyList()
-        return (0 until minOf(arr.length(), 40)).map { lorcanaCard(arr.getJSONObject(it)) }
+        return o.optJSONArray("results").objects(80).map { lorcanaCard(it) }
     }
 
     private fun lorcanaCard(o: JSONObject): Card {
         val version = o.optStringOrNull("version")
         val prices = o.optJSONObject("prices")
         val set = o.optJSONObject("set")
+        fun strings(k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        val stats = listOfNotNull(
+            o.optStringOrNull("strength")?.let { "Fuerza $it" },
+            o.optStringOrNull("willpower")?.let { "Voluntad $it" },
+            o.optStringOrNull("lore")?.let { "Saber $it" },
+        ).joinToString(" · ")
+        val inkable = if (o.optBoolean("inkwell")) " · Entintable" else ""
         return Card(
             game = Game.LORCANA,
             key = "lor:" + o.optString("id"),
             name = o.optString("name") + (if (version != null) " – $version" else ""),
-            setName = (set?.optString("name") ?: "") + " (" + (set?.optString("code") ?: "") + ")",
+            setName = set?.optString("name") ?: "",
             number = o.optString("collector_number"),
-            rarity = o.optString("rarity"),
+            setCode = set?.optString("code") ?: "",
+            rarity = o.optString("rarity").replace('_', ' '),
             imageUrl = o.optJSONObject("image_uris")?.optJSONObject("digital")?.optStringOrNull("normal"),
-            price = prices?.optStringOrNull("usd")?.toDoubleOrNull(),
-            foilPrice = prices?.optStringOrNull("usd_foil")?.toDoubleOrNull(),
-            currency = "USD",
+            prices = listOf(
+                PriceRow(
+                    "TCGplayer",
+                    prices?.optStringOrNull("usd")?.toDoubleOrNull(),
+                    prices?.optStringOrNull("usd_foil")?.toDoubleOrNull(),
+                    "USD",
+                )
+            ),
             url = o.optJSONObject("purchase_uris")?.optStringOrNull("tcgplayer"),
+            typeLine = (strings("type") + strings("classifications")).joinToString(" · "),
+            cost = o.optStringOrNull("cost")?.let { "Coste $it$inkable" } ?: "",
+            text = o.optString("text"),
+            flavor = o.optString("flavor_text"),
+            stats = stats,
+            colors = listOfNotNull(o.optStringOrNull("ink")),
+            artist = strings("illustrators").joinToString(", "),
+            oracleName = o.optString("name") + (if (version != null) " – $version" else ""),
+            apiId = o.optString("id"),
+            manaValue = o.optDoubleOrNull("cost"),
         )
     }
 
-    // ------------------------------------------------------------ Riftbound
+    // ============================================================ Riftbound
 
-    private fun riftboundByCode(code: String): List<Card> {
-        val arr = getJson("https://api.riftcodex.com/cards/riftbound/${enc(code.lowercase())}")
-        return riftboundList(arr)
+    private fun riftboundSets(): List<SetInfo> {
+        val o = getJson("https://api.riftcodex.com/sets?size=100")
+        val arr = (o as? JSONObject)?.optJSONArray("items") ?: (o as? JSONArray)
+        return arr.objects().map {
+            SetInfo(
+                Game.RIFTBOUND, it.optString("set_id"), it.optString("name"),
+                it.optString("published_on").take(10), it.optInt("card_count"),
+            )
+        }.sortedByDescending { it.released }
     }
 
-    private fun riftboundByName(name: String): List<Card> =
-        riftboundList(getJson("https://api.riftcodex.com/cards/name?fuzzy=${enc(name)}"))
+    private fun riftboundByCode(code: String): List<Card> =
+        riftboundList(getJson("https://api.riftcodex.com/cards/riftbound/${enc(code.lowercase())}"))
+
+    private fun riftboundPaged(firstUrl: String, maxPages: Int): List<Card> {
+        val out = mutableListOf<Card>()
+        for (page in 1..maxPages) {
+            val json = getJson("$firstUrl&page=$page") ?: break
+            val cards = riftboundList(json)
+            out += cards
+            val pages = (json as? JSONObject)?.optInt("pages", 0) ?: 0
+            if (cards.size < 100 || (pages in 1..page)) break
+        }
+        return out
+    }
 
     private fun riftboundList(json: Any?): List<Card> {
         val arr = when (json) {
@@ -218,27 +430,44 @@ object CardApi {
             is JSONObject -> json.optJSONArray("items") ?: JSONArray().put(json)
             else -> return emptyList()
         }
-        return (0 until minOf(arr.length(), 40)).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            if (!o.has("name")) return@mapNotNull null
+        return arr.objects().filter { it.has("name") }.map { o ->
             val set = o.optJSONObject("set")
+            val cls = o.optJSONObject("classification")
+            val attr = o.optJSONObject("attributes")
+            val txt = o.optJSONObject("text")
+            val media = o.optJSONObject("media")
             val tcgId = o.optStringOrNull("tcgplayer_id")
+            val domains = cls?.optJSONArray("domain")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+            val stats = listOfNotNull(
+                attr?.optStringOrNull("might")?.let { "Poderío $it" },
+                attr?.optStringOrNull("power")?.let { "Poder $it" },
+            ).joinToString(" · ")
             Card(
                 game = Game.RIFTBOUND,
                 key = "rb:" + o.optString("riftbound_id").ifBlank { o.optString("id") },
                 name = o.optString("name"),
-                setName = (set?.optString("label") ?: "") + " (" + (set?.optString("set_id") ?: "") + ")",
+                setName = set?.optString("label") ?: "",
                 number = o.optString("riftbound_id").uppercase(),
-                rarity = o.optJSONObject("classification")?.optString("rarity") ?: "",
-                imageUrl = o.optJSONObject("media")?.optStringOrNull("image_url"),
-                price = null,
-                currency = "USD",
+                setCode = set?.optString("set_id")?.uppercase() ?: "",
+                rarity = cls?.optString("rarity") ?: "",
+                imageUrl = media?.optStringOrNull("image_url"),
+                prices = emptyList(),
                 url = if (tcgId != null) "https://www.tcgplayer.com/product/$tcgId" else null,
+                typeLine = listOfNotNull(cls?.optStringOrNull("supertype"), cls?.optStringOrNull("type")).joinToString(" "),
+                cost = attr?.optStringOrNull("energy")?.let { "Energía $it" } ?: "",
+                text = txt?.optString("plain") ?: "",
+                flavor = txt?.optString("flavour") ?: "",
+                stats = stats,
+                colors = domains,
+                artist = media?.optString("artist") ?: "",
+                oracleName = o.optString("name"),
+                apiId = o.optString("id"),
+                manaValue = attr?.optDoubleOrNull("energy"),
             )
         }
     }
 
-    // ------------------------------------------------- Dragon Ball Fusion World
+    // ================================================= Dragon Ball Fusion World
 
     private fun dbfwByCode(code: String): List<Card> {
         val page = "https://www.dbs-cardgame.com/fw/en/cardlist/?search=true&q=${enc(code)}"
@@ -257,9 +486,10 @@ object CardApi {
                 name = name,
                 setName = code.substringBefore('-'),
                 number = code,
+                setCode = code.substringBefore('-'),
                 imageUrl = image,
-                currency = "EUR",
                 url = "https://www.cardmarket.com/es/DragonBallSuper/Products/Search?searchString=${enc(code)}",
+                oracleName = name,
             )
         )
     }
@@ -268,9 +498,3 @@ object CardApi {
         .replace("&amp;", "&").replace("&quot;", "\"")
         .replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
 }
-
-private fun JSONObject.optStringOrNull(name: String): String? =
-    if (isNull(name)) null else optString(name).ifBlank { null }
-
-private fun JSONObject.optDoubleOrNull(name: String): Double? =
-    if (isNull(name)) null else optDouble(name).takeIf { !it.isNaN() }

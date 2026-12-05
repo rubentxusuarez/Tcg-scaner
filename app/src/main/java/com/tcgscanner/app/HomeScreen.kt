@@ -1,0 +1,194 @@
+package com.tcgscanner.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+
+@Composable
+fun HomeScreen(vm: AppViewModel) {
+    var sets by remember(vm.game) { mutableStateOf(vm.setsCache[vm.game]) }
+    LaunchedEffect(vm.game) {
+        if (sets == null && vm.game.hasSets) {
+            val loaded = CardApi.sets(vm.game)
+            if (loaded.isNotEmpty()) vm.setsCache[vm.game] = loaded
+            sets = loaded
+        }
+    }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Text(
+                "TCG Scanner", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+            )
+            GameSelector(vm.game, vm::selectGame)
+        }
+
+        // Resumen del valor de la colección
+        item {
+            val entries = vm.collection
+            val segments = vm.binders.map { b ->
+                entries.filter { it.binderId == b.id }.sumOf { it.total }.toFloat() to binderColor(b.color)
+            }
+            val totals = entries.map { it.total to it.card.currency }
+            val mainCur = totals.groupBy { it.second }.maxByOrNull { g -> g.value.sumOf { it.first } }?.key ?: "EUR"
+            val now = entries.filter { it.card.currency == mainCur }.sumOf { it.total }
+            val before = entries.filter { it.card.currency == mainCur }.sumOf { it.addedTotal }
+            Card(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clickable { vm.selectTab(Tab.COLLECTION) },
+                colors = CardDefaults.cardColors(containerColor = Panel),
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ValueRing(segments, Modifier.size(130.dp)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            ChangeText(now, before, mainCur)
+                            Text(formatPrice(now, mainCur), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            Text("${entries.sumOf { it.quantity }} cartas", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Tu colección", fontWeight = FontWeight.Bold)
+                        Text(formatTotals(totals), color = Amber, style = MaterialTheme.typography.bodySmall)
+                        Pad(6)
+                        Game.entries.forEach { g ->
+                            val n = entries.filter { it.card.game == g }.sumOf { it.quantity }
+                            if (n > 0) Text("${g.short}: $n", style = MaterialTheme.typography.bodySmall, color = Muted)
+                        }
+                        Pad(6)
+                        OutlinedButton(onClick = vm::refreshPrices, enabled = vm.refreshing == null) {
+                            Text(vm.refreshing ?: "Actualizar precios", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { vm.selectTab(Tab.SCAN) }, modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Color.Black),
+                ) { Text("Escanear") }
+                OutlinedButton(onClick = { vm.selectTab(Tab.SEARCH) }, modifier = Modifier.weight(1f)) { Text("Buscar") }
+                OutlinedButton(onClick = { vm.selectTab(Tab.DECKS) }, modifier = Modifier.weight(1f)) { Text("Mazos") }
+            }
+        }
+
+        // Últimas cartas añadidas
+        val recent = vm.collection.sortedByDescending { it.addedAt }.take(15)
+        if (recent.isNotEmpty()) {
+            item { SectionTitle("Añadidas recientemente", Modifier.padding(start = 16.dp, top = 12.dp)) }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(recent, key = { it.id }) { e ->
+                        Box(Modifier.width(104.dp)) {
+                            CardTile(e.card, e.foil, e.quantity) { vm.open(Route.CardDetail(e.card, e)) }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Ediciones del juego seleccionado
+        if (vm.game.hasSets) {
+            item { SectionTitle("Ediciones de ${vm.game.short}", Modifier.padding(start = 16.dp, top = 12.dp)) }
+            item {
+                val list = sets
+                if (list == null) {
+                    Text("Cargando…", color = Muted, modifier = Modifier.padding(horizontal = 16.dp))
+                } else {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(list.take(20), key = { it.code }) { s -> SetChip(s) { vm.open(Route.SetCards(s)) } }
+                    }
+                }
+            }
+        }
+
+        // Mazos
+        if (vm.decks.isNotEmpty()) {
+            item { SectionTitle("Tus mazos", Modifier.padding(start = 16.dp, top = 12.dp)) }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(vm.decks, key = { it.id }) { d ->
+                        Box(Modifier.width(200.dp).height(110.dp)) { DeckTile(d) { vm.open(Route.DeckView(d.id)) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SetChip(s: SetInfo, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(Panel).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SetIcon(s, 22)
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp),
+                style = MaterialTheme.typography.bodyMedium)
+            if (s.released.isNotBlank()) Text(s.released, color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+fun SetIcon(s: SetInfo, size: Int) {
+    if (s.iconUrl != null) {
+        AsyncImage(
+            model = s.iconUrl, contentDescription = null, modifier = Modifier.size(size.dp),
+            colorFilter = ColorFilter.tint(Color.White), contentScale = ContentScale.Fit,
+        )
+    } else {
+        Box(
+            Modifier.size(size.dp).clip(RoundedCornerShape(4.dp)).background(Panel2),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(s.code.substringAfter(':').take(3).uppercase(), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        }
+    }
+}

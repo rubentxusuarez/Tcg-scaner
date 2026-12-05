@@ -207,7 +207,7 @@ private fun Scanner(vm: AppViewModel) {
                 delay(1200)
                 if (status is ScanStatus.NotFound) resume(q, 3000)
             } else if (autoAdd) {
-                vm.add(cards.first(), foil)
+                vm.add(cards.first(), foil, 1, vm.scanBinder, fromScan = true)
                 status = ScanStatus.Found(q, cards, added = true)
                 delay(1500)
                 if ((status as? ScanStatus.Found)?.query == q) resume(q, 6000)
@@ -252,6 +252,9 @@ private fun Scanner(vm: AppViewModel) {
     }
     LaunchedEffect(torch) { controller.enableTorch(torch) }
 
+    var binderMenu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+    GameSelector(vm.game, vm::selectGame)
     Box(Modifier.fillMaxSize()) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -292,6 +295,19 @@ private fun Scanner(vm: AppViewModel) {
                 Text(if (torch) "Flash ON" else "Flash", color = Color.White, modifier = Modifier.padding(8.dp))
             }
         }
+        Box(Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 62.dp)) {
+            Pill(Modifier.clickable { binderMenu = true }) {
+                Text("Guardar en: " + vm.binderName(vm.scanBinder), color = Color.White, modifier = Modifier.padding(8.dp))
+            }
+            androidx.compose.material3.DropdownMenu(expanded = binderMenu, onDismissRequest = { binderMenu = false }) {
+                vm.binders.forEach { b ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(b.name) },
+                        onClick = { binderMenu = false; vm.changeScanBinder(b.id) },
+                    )
+                }
+            }
+        }
 
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             StatusPanel(
@@ -299,14 +315,16 @@ private fun Scanner(vm: AppViewModel) {
                 selected = selected,
                 onSelect = { selected = it },
                 onAdd = { s ->
-                    vm.add(s.cards[selected], foil)
+                    vm.add(s.cards[selected], foil, 1, vm.scanBinder, fromScan = true)
                     resume(s.query, 5000)
                 },
                 onSkip = { s -> resume(s.query, 5000) },
                 gameHint = hintFor(vm.game),
+                onOpen = { c -> vm.open(Route.CardDetail(c)) },
             )
             SessionBar(vm)
         }
+    }
     }
 }
 
@@ -337,6 +355,7 @@ private fun StatusPanel(
     onAdd: (ScanStatus.Found) -> Unit,
     onSkip: (ScanStatus.Found) -> Unit,
     gameHint: String,
+    onOpen: (Card) -> Unit,
 ) {
     Surface(
         Modifier.fillMaxWidth().padding(8.dp),
@@ -358,7 +377,8 @@ private fun StatusPanel(
                         AsyncImage(
                             model = card.imageUrl, contentDescription = card.name,
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.width(64.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp)),
+                            modifier = Modifier.width(64.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp))
+                                .clickable { onOpen(card) },
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
