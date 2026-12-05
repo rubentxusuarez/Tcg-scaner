@@ -342,7 +342,7 @@ object CardApi {
             game = Game.ONE_PIECE,
             key = "op:$id",
             name = o.optString("card_name"),
-            setName = o.optString("set_name"),
+            setName = if (o.optString("set_id") == "P") "Promos" else o.optString("set_name"),
             number = code,
             setCode = o.optString("set_id"),
             rarity = o.optString("rarity"),
