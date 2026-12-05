@@ -55,6 +55,11 @@ import coil.decode.SvgDecoder
 
 /** Application: cargador de imágenes con soporte SVG (iconos de edición de Scryfall). */
 class TcgApp : Application(), ImageLoaderFactory {
+    override fun onCreate() {
+        super.onCreate()
+        Cardmarket.init(this)
+    }
+
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .components { add(SvgDecoder.Factory()) }
         .crossfade(true)

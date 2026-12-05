@@ -55,7 +55,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var scanBinder by mutableStateOf(prefs.getString("scanBinder", Binder.MAIN) ?: Binder.MAIN)
         private set
 
-    fun selectGame(g: Game) { game = g; prefs.edit().putString("game", g.name).apply() }
+    fun selectGame(g: Game) {
+        game = g; prefs.edit().putString("game", g.name).apply()
+        prefetchCatalog(g)
+    }
+
+    /** Descarga en segundo plano el catálogo de Cardmarket del juego, para que escanear vaya rápido. */
+    private fun prefetchCatalog(g: Game) {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { Cardmarket.catalog(g) } }
+    }
+
+    /** Últimos idioma y estado elegidos al escanear (se recuerdan por juego). */
+    fun lastLanguage(g: Game) = prefs.getString("lang_" + g.name, "English") ?: "English"
+    fun lastCondition() = prefs.getString("cond", "NM") ?: "NM"
+    fun rememberScanChoice(g: Game, lang: String, cond: String) {
+        prefs.edit().putString("lang_" + g.name, lang).putString("cond", cond).apply()
+    }
     fun changeAutoAdd(v: Boolean) { autoAdd = v; prefs.edit().putBoolean("autoAdd", v).apply() }
     fun changeScanBinder(id: String) { scanBinder = id; prefs.edit().putString("scanBinder", id).apply() }
 
@@ -64,8 +79,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val collection = mutableStateListOf<CollectionEntry>()
     val decks = mutableStateListOf<Deck>()
 
-    /** Cartas añadidas desde el escáner en esta sesión. */
-    val session = mutableStateListOf<CollectionEntry>()
+    /** Cartas escaneadas y confirmadas que aún no se han guardado en ninguna colección o lista. */
+    val pending = mutableStateListOf<CollectionEntry>()
 
     var refreshing by mutableStateOf<String?>(null)
         private set
@@ -74,6 +89,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val setsCache = mutableMapOf<Game, List<SetInfo>>()
     val setCardsCache = mutableMapOf<String, List<Card>>()
     val search = SearchState()
+    var collectionTabLists by mutableStateOf(false)
 
     init {
         viewModelScope.launch {
@@ -81,26 +97,82 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             binders.clear(); binders.addAll(loaded.first)
             collection.clear(); collection.addAll(loaded.second)
             decks.clear(); decks.addAll(loaded.third)
+            pending.clear(); pending.addAll(loadedPending)
             if (binders.none { it.id == Binder.MAIN }) binders.add(0, Binder(Binder.MAIN, "Colección general", 0))
         }
+        prefetchCatalog(game)
     }
+
+    private var loadedPending: List<CollectionEntry> = emptyList()
+
+    val collections get() = binders.filter { !it.isList }
+    val lists get() = binders.filter { it.isList }
+    fun isList(binderId: String) = binders.firstOrNull { it.id == binderId }?.isList == true
+
+    /** Entradas que cuentan para el valor de la colección (las listas no cuentan). */
+    val owned get() = collection.filter { !isList(it.binderId) }
 
     fun binderName(id: String) = binders.firstOrNull { it.id == id }?.name ?: "Colección general"
 
     // ------------------------------------------------------------ Colección
 
-    fun add(card: Card, foil: Boolean, qty: Int = 1, binderId: String = Binder.MAIN, fromScan: Boolean = false) {
-        val price = if (foil) (card.foilPrice ?: card.price) else card.price
-        val entry = CollectionEntry(card, qty, foil, System.currentTimeMillis(), binderId, price)
+    fun add(
+        card: Card, foil: Boolean, qty: Int = 1, binderId: String = Binder.MAIN,
+        language: String = "English", condition: String = "NM",
+    ) = addEntry(CollectionEntry(card, qty, foil, System.currentTimeMillis(), binderId, null, language, condition))
+
+    fun addEntry(e: CollectionEntry) {
+        val price = if (e.foil) (e.card.foilPrice ?: e.card.price) else e.card.price
+        val entry = e.copy(addedAt = System.currentTimeMillis(), addedPrice = e.addedPrice ?: price)
         val idx = collection.indexOfFirst { it.id == entry.id }
         if (idx >= 0) {
             val old = collection[idx]
-            collection[idx] = old.copy(quantity = old.quantity + qty, card = card)
+            collection[idx] = old.copy(quantity = old.quantity + entry.quantity, card = entry.card)
         } else {
             collection.add(0, entry)
         }
-        if (fromScan) session.add(0, entry)
         save()
+    }
+
+    /** Sustituye una entrada por su versión editada (idioma, estado, cantidad, precio de compra...). */
+    fun updateEntry(old: CollectionEntry, new: CollectionEntry) {
+        collection.removeAll { it.id == old.id }
+        if (new.quantity <= 0) { save(); return }
+        val idx = collection.indexOfFirst { it.id == new.id }
+        if (idx >= 0) collection[idx] = collection[idx].copy(quantity = collection[idx].quantity + new.quantity)
+        else collection.add(0, new)
+        save()
+    }
+
+    // ------------------------------------------------------------ Escaneo pendiente de guardar
+
+    fun addPending(e: CollectionEntry) {
+        val entry = e.copy(binderId = "", addedAt = System.currentTimeMillis())
+        val idx = pending.indexOfFirst { it.id == entry.id }
+        if (idx >= 0) {
+            val old = pending.removeAt(idx)
+            pending.add(0, old.copy(quantity = old.quantity + entry.quantity))
+        } else pending.add(0, entry)
+        save()
+    }
+
+    fun updatePending(old: CollectionEntry, new: CollectionEntry) {
+        val i = pending.indexOfFirst { it.id == old.id }
+        if (i < 0) return
+        if (new.quantity <= 0) pending.removeAt(i) else pending[i] = new.copy(binderId = "")
+        save()
+    }
+
+    fun undoLastPending() { if (pending.isNotEmpty()) { pending.removeAt(0); save() } }
+    fun clearPending() { pending.clear(); save() }
+
+    /** Guarda todas las cartas escaneadas en la colección o lista indicada. */
+    fun savePending(binderId: String): Int {
+        val n = pending.sumOf { it.quantity }
+        pending.toList().reversed().forEach { addEntry(it.copy(binderId = binderId, addedPrice = null)) }
+        pending.clear()
+        save()
+        return n
     }
 
     fun changeQuantity(entry: CollectionEntry, delta: Int) {
@@ -126,21 +198,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         save()
     }
 
-    fun undoLastSession() {
-        val last = session.firstOrNull() ?: return
-        session.removeAt(0)
-        changeQuantity(last, -last.quantity)
-    }
-
     fun entriesOf(binderId: String?) =
         if (binderId == null) collection.toList() else collection.filter { it.binderId == binderId }
 
-    fun ownedCount(card: Card) = collection.filter { it.card.key == card.key }.sumOf { it.quantity }
+    fun ownedCount(card: Card) = owned.filter { it.card.key == card.key }.sumOf { it.quantity }
 
     // ------------------------------------------------------------ Carpetas
 
-    fun addBinder(name: String): Binder {
-        val b = Binder.new(name.ifBlank { "Carpeta" }, binders.size % BINDER_COLORS.size)
+    fun addBinder(name: String, isList: Boolean = false): Binder {
+        val b = Binder.new(name.ifBlank { if (isList) "Lista" else "Colección" }, binders.size % BINDER_COLORS.size, isList)
         binders.add(b); save(); return b
     }
 
@@ -149,10 +215,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (i >= 0) { binders[i] = binders[i].copy(name = name); save() }
     }
 
-    /** Borra la carpeta; sus cartas pasan a la colección general. */
+    /** Borra la colección (sus cartas pasan a la general) o la lista (con sus cartas). */
     fun deleteBinder(id: String) {
         if (id == Binder.MAIN) return
-        collection.filter { it.binderId == id }.forEach { move(it, Binder.MAIN) }
+        if (isList(id)) collection.removeAll { it.binderId == id }
+        else collection.filter { it.binderId == id }.forEach { move(it, Binder.MAIN) }
         binders.removeAll { it.id == id }
         if (scanBinder == id) changeScanBinder(Binder.MAIN)
         save()
@@ -209,7 +276,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshPrices() {
         if (refreshing != null) return
         viewModelScope.launch {
-            val unique = (collection.map { it.card } + decks.flatMap { d -> d.cards.map { it.card } })
+            val unique = (collection.map { it.card } + pending.map { it.card } + decks.flatMap { d -> d.cards.map { it.card } })
                 .distinctBy { it.key }
             val fresh = mutableMapOf<String, Card>()
             unique.forEachIndexed { i, c ->
@@ -218,6 +285,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 delay(if (c.game == Game.MTG) 110 else 50)
             }
             for (i in collection.indices) fresh[collection[i].card.key]?.let { collection[i] = collection[i].copy(card = it) }
+            for (i in pending.indices) fresh[pending[i].card.key]?.let { pending[i] = pending[i].copy(card = it) }
             for (i in decks.indices) {
                 val d = decks[i]
                 decks[i] = d.copy(cards = d.cards.map { dc -> fresh[dc.card.key]?.let { dc.copy(card = it) } ?: dc })
@@ -235,6 +303,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             fun <T> arr(k: String, f: (JSONObject) -> T): List<T> = o.optJSONArray(k)?.let { a ->
                 (0 until a.length()).mapNotNull { runCatching { f(a.getJSONObject(it)) }.getOrNull() }
             } ?: emptyList()
+            loadedPending = arr("pending") { CollectionEntry.fromJson(it) }
             Triple(arr("binders") { Binder.fromJson(it) }, arr("collection") { CollectionEntry.fromJson(it) }, arr("decks") { Deck.fromJson(it) })
         } else if (file.exists()) {
             // Migración desde la versión 1
@@ -247,12 +316,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun save() {
-        val b = binders.toList(); val c = collection.toList(); val d = decks.toList()
+        val b = binders.toList(); val c = collection.toList(); val d = decks.toList(); val pe = pending.toList()
         viewModelScope.launch(Dispatchers.IO) {
             val o = JSONObject()
             o.put("binders", JSONArray().also { a -> b.forEach { a.put(it.toJson()) } })
             o.put("collection", JSONArray().also { a -> c.forEach { a.put(it.toJson()) } })
             o.put("decks", JSONArray().also { a -> d.forEach { a.put(it.toJson()) } })
+            o.put("pending", JSONArray().also { a -> pe.forEach { a.put(it.toJson()) } })
             synchronized(this@AppViewModel) {
                 val tmp = File(dataFile.parentFile, "data_v2.json.tmp")
                 tmp.writeText(o.toString())
@@ -261,20 +331,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** CSV con columnas parecidas a las de otros gestores de colección. */
-    fun exportCsv(out: OutputStream) {
-        val sb = StringBuilder()
-        sb.append("Binder,Game,Name,Set code,Set name,Collector number,Rarity,Foil,Quantity,Price,Currency\n")
-        for (e in collection) {
+    /**
+     * CSV en formato Cardmarket:
+     * cardmarketId,quantity,name,set,setCode,cn,condition,language,isSigned,price,comment,buyPrice
+     * [binderId] = null exporta todas las colecciones (no las listas).
+     */
+    fun exportCsv(out: OutputStream, binderId: String? = null) {
+        val rows = if (binderId == null) owned else collection.filter { it.binderId == binderId }
+        out.write(csvFor(rows).toByteArray(Charsets.UTF_8))
+    }
+
+    fun csvFor(rows: List<CollectionEntry>): String {
+        val sb = StringBuilder("cardmarketId,quantity,name,set,setCode,cn,condition,language,isSigned,price,comment,buyPrice\n")
+        fun num(d: Double?) = d?.let { String.format(Locale.US, "%.2f", it) } ?: ""
+        for (e in rows) {
             val c = e.card
             sb.append(listOf(
-                binderName(e.binderId), c.game.label, c.oracleName.ifBlank { c.name }, c.setCode, c.setName, c.number,
-                c.rarity, if (e.foil) "foil" else "normal", e.quantity.toString(),
-                e.unitPrice?.let { String.format(Locale.US, "%.2f", it) } ?: "", c.currency,
+                c.cardmarketId?.toString() ?: "",
+                e.quantity.toString(),
+                c.cmName.ifBlank { c.oracleName.ifBlank { c.name } },
+                c.setName,
+                c.setCode,
+                c.number,
+                e.condition,
+                e.language,
+                if (e.signed) "true" else "",
+                num(e.unitPrice),
+                e.comment,
+                num(e.buyPrice),
             ).joinToString(",") { csv(it) })
             sb.append('\n')
         }
-        out.write(sb.toString().toByteArray(Charsets.UTF_8))
+        return sb.toString()
     }
 
     private fun csv(s: String) =

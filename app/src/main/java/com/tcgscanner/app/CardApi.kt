@@ -62,10 +62,27 @@ object CardApi {
         }
     }
 
+    // ================================================================ Cardmarket
+
+    private val setsMemo = java.util.concurrent.ConcurrentHashMap<Game, List<SetInfo>>()
+
+    private fun releaseOf(c: Card): String? {
+        if (c.game != Game.LORCANA && c.game != Game.RIFTBOUND) return null
+        val sets = setsMemo.getOrPut(c.game) {
+            (if (c.game == Game.LORCANA) lorcanaSets() else riftboundSets()).ifEmpty { return null }
+        }
+        return sets.firstOrNull { it.code.equals(c.setCode, ignoreCase = true) }?.released?.ifBlank { null }
+    }
+
+    /** Añade id, versión y precio de Cardmarket (no hace nada en Magic). */
+    private fun cm(cards: List<Card>): List<Card> =
+        if (cards.isEmpty() || cards.first().game == Game.MTG) cards
+        else Cardmarket.enrich(cards) { releaseOf(it) }
+
     // ================================================================ Público
 
     /** Resuelve lo que ha leído el escáner. Lista vacía = no encontrada. */
-    suspend fun lookup(q: ScanQuery): List<Card> = io(emptyList()) { lookupBlocking(q) }
+    suspend fun lookup(q: ScanQuery): List<Card> = io(emptyList()) { cm(lookupBlocking(q)) }
 
     private fun lookupBlocking(q: ScanQuery): List<Card> = when (q) {
         is ScanQuery.ByCode -> when (q.game) {
@@ -82,7 +99,7 @@ object CardApi {
     suspend fun search(game: Game, text: String): List<Card> = io(emptyList()) {
         val typed = Parsers.parseTyped(game, text)
         val byCode = if (typed != null) lookupBlocking(typed) else emptyList()
-        byCode.ifEmpty { searchByName(game, text.trim(), fuzzy = false) }
+        cm(byCode.ifEmpty { searchByName(game, text.trim(), fuzzy = false) })
     }
 
     /** Ediciones de un juego, de la más nueva a la más antigua. */
@@ -97,28 +114,31 @@ object CardApi {
     }
 
     suspend fun setCards(set: SetInfo): List<Card> = io(emptyList()) {
-        when (set.game) {
+        cm(when (set.game) {
             Game.MTG -> mtgPaged("https://api.scryfall.com/cards/search?q=${enc("e:" + set.code)}&unique=prints&order=set", 10)
             Game.ONE_PIECE -> onePieceSetCards(set.code)
             Game.LORCANA -> (getJson("https://api.lorcast.com/v0/sets/${enc(set.code)}/cards") as? JSONArray)
                 .objects().map { lorcanaCard(it) }
             Game.RIFTBOUND -> riftboundPaged("https://api.riftcodex.com/cards?set_id=${enc(set.code)}&sort=collector_number&size=100", 6)
             Game.DBFW -> emptyList()
-        }
+        })
     }
 
     /** Todas las impresiones/versiones de la misma carta. */
-    suspend fun versions(card: Card): List<Card> = io(emptyList()) {
+    suspend fun versions(card: Card): List<Card> = io(listOf(card)) {
         val name = card.oracleName.ifBlank { card.name }
-        when (card.game) {
+        val found = cm(when (card.game) {
             Game.MTG -> mtgPaged(
                 "https://api.scryfall.com/cards/search?q=${enc("!\"$name\"")}&unique=prints&order=released", 3,
             )
             Game.ONE_PIECE -> onePieceByCode(card.number.ifBlank { card.setCode })
             Game.LORCANA -> lorcanaSearch(name).filter { (it.oracleName.ifBlank { it.name }) == name }
             Game.RIFTBOUND -> riftboundList(getJson("https://api.riftcodex.com/cards/name?exact=${enc(name)}&size=50"))
-            Game.DBFW -> emptyList()
-        }.ifEmpty { listOf(card) }
+            Game.DBFW -> dbfwByCode(card.number)
+        })
+        val all = (found + Cardmarket.extraVersions(card, found + card)).distinctBy { it.key }
+        // La carta de partida siempre la primera
+        listOf(all.firstOrNull { it.key == card.key } ?: card) + all.filter { it.key != card.key }
     }
 
     /** Legalidades y reglas (solo hay datos completos para Magic). */
@@ -138,13 +158,19 @@ object CardApi {
 
     /** Vuelve a descargar la carta para tener el precio al día. */
     suspend fun refresh(card: Card): Card? = io(null) {
-        when (card.game) {
+        if (card.key.contains(":cm")) {
+            // Versión que solo existe en Cardmarket: basta con actualizar su precio
+            return@io Cardmarket.extraVersions(card.copy(cardmarketId = null), emptyList())
+                .firstOrNull { it.cardmarketId == card.cardmarketId }?.let { card.copy(prices = it.prices) }
+        }
+        val fresh = when (card.game) {
             Game.MTG -> (getJson("https://api.scryfall.com/cards/${enc(card.apiId)}") as? JSONObject)?.let { mtgCard(it) }
             Game.LORCANA -> lorcanaByCode(card.setCode, card.number).firstOrNull()
             Game.ONE_PIECE -> onePieceByCode(card.number).firstOrNull { it.key == card.key }
             Game.RIFTBOUND -> riftboundByCode(card.number).firstOrNull { it.key == card.key }
             Game.DBFW -> dbfwByCode(card.number).firstOrNull()
-        }
+        } ?: return@io null
+        cm(listOf(fresh)).first()
     }
 
     private fun searchByName(game: Game, name: String, fuzzy: Boolean): List<Card> = when (game) {
@@ -261,6 +287,8 @@ object CardApi {
             oracleName = o.optString("name"),
             apiId = o.optString("id"),
             manaValue = o.optDoubleOrNull("cmc"),
+            cardmarketId = o.optLong("cardmarket_id").takeIf { it > 0 },
+            cmName = o.optString("name"),
         )
     }
 
@@ -293,12 +321,10 @@ object CardApi {
         val endpoints = if (code.startsWith("ST")) listOf("decks", "sets", "promos")
         else if (code.startsWith("P-")) listOf("promos", "sets", "decks")
         else listOf("sets", "decks", "promos")
-        for (ep in endpoints) {
-            val arr = getJson("https://optcgapi.com/api/$ep/card/${enc(code)}/") as? JSONArray ?: continue
-            val cards = arr.objects().map { onePieceCard(it) }
-            if (cards.isNotEmpty()) return cards
-        }
-        return emptyList()
+        // La misma carta puede estar en sobres, barajas y promos: se juntan todas
+        return endpoints.flatMap { ep ->
+            (getJson("https://optcgapi.com/api/$ep/card/${enc(code)}/") as? JSONArray).objects().map { onePieceCard(it) }
+        }.distinctBy { it.key }
     }
 
     private fun onePieceCard(o: JSONObject): Card {

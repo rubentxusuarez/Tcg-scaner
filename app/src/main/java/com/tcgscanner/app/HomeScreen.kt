@@ -64,8 +64,8 @@ fun HomeScreen(vm: AppViewModel) {
 
         // Resumen del valor de la colección
         item {
-            val entries = vm.collection
-            val segments = vm.binders.map { b ->
+            val entries = vm.owned
+            val segments = vm.collections.map { b ->
                 entries.filter { it.binderId == b.id }.sumOf { it.total }.toFloat() to binderColor(b.color)
             }
             val totals = entries.map { it.total to it.card.currency }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -70,6 +71,7 @@ fun CardDetailScreen(vm: AppViewModel, card: Card, fromEntry: CollectionEntry?) 
     var deckDialog by remember { mutableStateOf(false) }
     var versionFilter by remember { mutableStateOf("") }
     var zoom by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<CollectionEntry?>(null) }
 
     LaunchedEffect(card.key) { versions = CardApi.versions(card) }
     LaunchedEffect(card.key) { if (card.game == Game.MTG) extras = CardApi.extras(card) }
@@ -146,21 +148,25 @@ fun CardDetailScreen(vm: AppViewModel, card: Card, fromEntry: CollectionEntry?) 
 
         // Lo que tienes de esta carta
         if (owned.isNotEmpty()) {
-            item { SectionTitle("En tu colección", Modifier.padding(start = 16.dp)) }
+            item { SectionTitle("En tus colecciones y listas", Modifier.padding(start = 16.dp)) }
             items(owned, key = { "own-" + it.id }) { e ->
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)
-                        .clip(RoundedCornerShape(8.dp)).background(Panel).padding(horizontal = 12.dp),
+                        .clip(RoundedCornerShape(8.dp)).background(Panel).clickable { editing = e }
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(vm.binderName(e.binderId) + if (e.foil) " · Foil" else "")
-                        Text(formatPrice(e.unitPrice, card.currency), color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                        Text((if (vm.isList(e.binderId)) "Lista: " else "") + vm.binderName(e.binderId))
+                        Text(
+                            listOf(languageLabel(e.language), e.condition, if (e.foil) "Foil" else "", formatPrice(e.unitPrice, card.currency))
+                                .filter { it.isNotBlank() }.joinToString(" · "),
+                            color = Muted, style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                     TextButton(onClick = { vm.changeQuantity(e, -1) }) { Text("−") }
                     Text("${e.quantity}", fontWeight = FontWeight.Bold)
                     TextButton(onClick = { vm.changeQuantity(e, 1) }) { Text("+") }
-                    MoveMenu(vm, e)
                 }
             }
         }
@@ -230,10 +236,15 @@ fun CardDetailScreen(vm: AppViewModel, card: Card, fromEntry: CollectionEntry?) 
         },
     )
 
-    if (addDialog) AddToCollectionDialog(vm, card, onDismiss = { addDialog = false }) { binder, foil, qty ->
-        vm.add(card, foil, qty, binder)
+    if (addDialog) AddToCollectionDialog(vm, card, onDismiss = { addDialog = false }) { entry ->
+        vm.addEntry(entry)
         addDialog = false
-        Toast.makeText(context, "Añadida a ${vm.binderName(binder)}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Añadida a ${vm.binderName(entry.binderId)}", Toast.LENGTH_SHORT).show()
+    }
+    editing?.let { e ->
+        EntryEditDialog(e, showBinder = true, vm = vm, onDismiss = { editing = null }) { new ->
+            vm.updateEntry(e, new); editing = null
+        }
     }
     if (deckDialog) PickDeckDialog(vm, card, onDismiss = { deckDialog = false }) { deck, board ->
         vm.addToDeck(deck.id, card, 1, board)
@@ -320,56 +331,98 @@ private fun Legalities(list: List<Pair<String, String>>) {
     }
 }
 
+/**
+ * Añadir una carta a una colección o lista eligiendo versión, idioma, estado, foil y cantidad.
+ * Con [fixedBinder] el destino ya está decidido.
+ */
 @Composable
-private fun MoveMenu(vm: AppViewModel, e: CollectionEntry) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { open = true }) { Text("Mover") }
-        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            vm.binders.filter { it.id != e.binderId }.forEach { b ->
-                androidx.compose.material3.DropdownMenuItem(text = { Text(b.name) }, onClick = { open = false; vm.move(e, b.id) })
-            }
-        }
-    }
-}
-
-@Composable
-fun AddToCollectionDialog(vm: AppViewModel, card: Card, onDismiss: () -> Unit, onAdd: (String, Boolean, Int) -> Unit) {
-    var binder by remember { mutableStateOf(vm.scanBinder.takeIf { id -> vm.binders.any { it.id == id } } ?: Binder.MAIN) }
+fun AddToCollectionDialog(
+    vm: AppViewModel, card: Card, fixedBinder: String? = null,
+    onDismiss: () -> Unit, onAdd: (CollectionEntry) -> Unit,
+) {
+    var versions by remember { mutableStateOf(listOf(card)) }
+    var selected by remember { mutableIntStateOf(0) }
+    var language by remember { mutableStateOf(vm.lastLanguage(card.game)) }
+    var condition by remember { mutableStateOf(vm.lastCondition()) }
     var foil by remember { mutableStateOf(false) }
     var qty by remember { mutableIntStateOf(1) }
+    var listsTab by remember { mutableStateOf(fixedBinder?.let { vm.isList(it) } ?: false) }
+    var binder by remember { mutableStateOf(fixedBinder ?: Binder.MAIN) }
     var newBinder by remember { mutableStateOf(false) }
+
+    LaunchedEffect(card.key) { versions = CardApi.versions(card) }
+    val chosen = versions[selected.coerceIn(0, versions.lastIndex)]
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Añadir a la colección") },
+        title = { Text(if (fixedBinder != null) "Añadir a ${vm.binderName(fixedBinder)}" else "Añadir carta") },
         text = {
-            Column {
-                Text(card.name, fontWeight = FontWeight.Bold)
-                Text("${card.setName} · ${card.number}", color = Muted, style = MaterialTheme.typography.bodySmall)
-                Pad(8)
-                Text("Carpeta", color = Muted, style = MaterialTheme.typography.bodySmall)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(vm.binders, key = { it.id }) { b ->
-                        FilterChip(b.id == binder, { binder = b.id }, { Text(b.name) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Amber, selectedLabelColor = Color.Black))
+            LazyColumn(Modifier.heightIn(max = 520.dp)) {
+                item {
+                    Text(chosen.name, fontWeight = FontWeight.Bold)
+                    Text(
+                        listOf(chosen.setName, chosen.number, chosen.versionLabel, formatPrice(if (foil) chosen.foilPrice ?: chosen.price else chosen.price, chosen.currency))
+                            .filter { it.isNotBlank() }.joinToString(" · "),
+                        color = Muted, style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (versions.size > 1) {
+                        Pad(6)
+                        Text("Versión (${versions.size})", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(versions.size) { i ->
+                                val c = versions[i]
+                                Column(
+                                    Modifier.width(64.dp).clip(RoundedCornerShape(6.dp))
+                                        .border(2.dp, if (i == selected) Amber else Color.Transparent, RoundedCornerShape(6.dp))
+                                        .clickable { selected = i }.padding(3.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    AsyncImage(c.imageUrl, null, modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp)))
+                                    Text(
+                                        listOf(c.setCode.ifBlank { c.setName }, c.versionLabel).filter { it.isNotBlank() }.joinToString(" "),
+                                        style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
                     }
-                    item { FilterChip(false, { newBinder = true }, { Text("+ Nueva") }) }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(foil, { foil = it })
-                    Text("Foil")
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { if (qty > 1) qty-- }) { Text("−") }
-                    Text("$qty", fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { qty++ }) { Text("+") }
+                    Pad(6)
+                    Text("Idioma", color = Muted, style = MaterialTheme.typography.labelMedium)
+                    ChipRow(languagesFor(card.game), language) { language = it }
+                    Text("Estado", color = Muted, style = MaterialTheme.typography.labelMedium)
+                    ChipRow(CONDITIONS.map { it.first to it.first }, condition) { condition = it }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(foil, { foil = it })
+                        Text("Foil")
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { if (qty > 1) qty-- }) { Text("−") }
+                        Text("$qty", fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { qty++ }) { Text("+") }
+                    }
+                    if (fixedBinder == null) {
+                        Row {
+                            FilterChip(!listsTab, { listsTab = false; binder = Binder.MAIN }, { Text("Colección") })
+                            Spacer(Modifier.width(6.dp))
+                            FilterChip(listsTab, { listsTab = true; binder = vm.lists.firstOrNull()?.id ?: "" }, { Text("Lista") })
+                        }
+                        val options = if (listsTab) vm.lists else vm.collections
+                        ChipRow(options.map { it.id to it.name } + ("__new" to "+ Nueva"), binder) {
+                            if (it == "__new") newBinder = true else binder = it
+                        }
+                    }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onAdd(binder, foil, qty) }) { Text("Añadir") } },
+        confirmButton = {
+            TextButton(enabled = vm.binders.any { it.id == binder }, onClick = {
+                vm.rememberScanChoice(card.game, language, condition)
+                onAdd(CollectionEntry(chosen, qty, foil, 0L, binder, null, language, condition))
+            }) { Text("Añadir") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
-    if (newBinder) NameDialog("Nueva carpeta", confirm = "Crear", onDismiss = { newBinder = false }) {
-        binder = vm.addBinder(it).id; newBinder = false
+    if (newBinder) NameDialog(if (listsTab) "Nueva lista" else "Nueva colección", confirm = "Crear", onDismiss = { newBinder = false }) {
+        binder = vm.addBinder(it, listsTab).id; newBinder = false
     }
 }
 

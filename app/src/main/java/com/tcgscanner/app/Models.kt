@@ -52,6 +52,9 @@ data class Card(
     val oracleName: String = "", // nombre "canónico" para buscar versiones
     val apiId: String = "",      // id en la API de origen
     val manaValue: Double? = null,
+    val cardmarketId: Long? = null,
+    val cmName: String = "",     // nombre del producto en Cardmarket, p. ej. "Sanji (OP01-013) (V.2)"
+    val versionLabel: String = "", // "V.2", "Paralela", "Promo"...
 ) {
     /** Precio principal (el que suma en la colección). */
     val price: Double? get() = prices.firstOrNull()?.normal
@@ -67,6 +70,8 @@ data class Card(
         put("stats", stats); put("colors", JSONArray(colors)); put("artist", artist)
         put("oracleName", oracleName); put("apiId", apiId)
         put("manaValue", manaValue ?: JSONObject.NULL)
+        put("cardmarketId", cardmarketId ?: JSONObject.NULL)
+        put("cmName", cmName); put("versionLabel", versionLabel)
     }
 
     companion object {
@@ -97,20 +102,48 @@ data class Card(
                 oracleName = o.optString("oracleName"),
                 apiId = o.optString("apiId"),
                 manaValue = o.optDoubleOrNull("manaValue"),
+                cardmarketId = if (o.isNull("cardmarketId")) null else o.optLong("cardmarketId").takeIf { it > 0 },
+                cmName = o.optString("cmName"),
+                versionLabel = o.optString("versionLabel"),
             )
         }
     }
 }
 
-data class Binder(val id: String, val name: String, val color: Int) {
-    fun toJson() = JSONObject().put("id", id).put("name", name).put("color", color)
+/** Contenedor de cartas: una colección (cuenta en el valor total) o una lista (deseos, ventas, cambios...). */
+data class Binder(val id: String, val name: String, val color: Int, val isList: Boolean = false) {
+    fun toJson() = JSONObject().put("id", id).put("name", name).put("color", color).put("isList", isList)
 
     companion object {
         const val MAIN = "main"
-        fun new(name: String, color: Int) = Binder(UUID.randomUUID().toString(), name, color)
-        fun fromJson(o: JSONObject) = Binder(o.getString("id"), o.optString("name"), o.optInt("color"))
+        fun new(name: String, color: Int, isList: Boolean) = Binder(UUID.randomUUID().toString(), name, color, isList)
+        fun fromJson(o: JSONObject) =
+            Binder(o.getString("id"), o.optString("name"), o.optInt("color"), o.optBoolean("isList", false))
     }
 }
+
+/** Estados de conservación con los códigos de Cardmarket. */
+val CONDITIONS = listOf(
+    "MT" to "Mint", "NM" to "Near Mint", "EX" to "Excellent", "GD" to "Good",
+    "LP" to "Light Played", "PL" to "Played", "PO" to "Poor",
+)
+
+/** Idiomas con los nombres que usa Cardmarket en sus CSV. */
+val LANGUAGES = listOf(
+    "English" to "Inglés", "Spanish" to "Español", "French" to "Francés", "German" to "Alemán",
+    "Italian" to "Italiano", "Portuguese" to "Portugués", "Japanese" to "Japonés", "Korean" to "Coreano",
+    "S-Chinese" to "Chino simpl.", "T-Chinese" to "Chino trad.", "Russian" to "Ruso",
+)
+
+fun languagesFor(game: Game): List<Pair<String, String>> = when (game) {
+    Game.MTG -> LANGUAGES
+    Game.ONE_PIECE -> LANGUAGES.filter { it.first in setOf("English", "Japanese", "French", "S-Chinese", "Korean") }
+    Game.LORCANA -> LANGUAGES.filter { it.first in setOf("English", "French", "German", "Italian", "Spanish", "Japanese", "S-Chinese") }
+    Game.RIFTBOUND -> LANGUAGES.filter { it.first in setOf("English", "French", "German", "Italian", "Spanish", "S-Chinese") }
+    Game.DBFW -> LANGUAGES.filter { it.first in setOf("English", "Japanese", "French", "S-Chinese") }
+}
+
+fun languageLabel(code: String) = LANGUAGES.firstOrNull { it.first == code }?.second ?: code
 
 data class CollectionEntry(
     val card: Card,
@@ -119,8 +152,14 @@ data class CollectionEntry(
     val addedAt: Long,
     val binderId: String = Binder.MAIN,
     val addedPrice: Double? = null,   // precio cuando se añadió (para ver si sube o baja)
+    val language: String = "English",
+    val condition: String = "NM",
+    val signed: Boolean = false,
+    val comment: String = "",
+    val buyPrice: Double? = null,     // lo que pagaste por ella
 ) {
-    val id: String get() = binderId + "|" + card.key + if (foil) "#foil" else ""
+    val id: String get() = listOf(binderId, card.key, if (foil) "foil" else "", language, condition, if (signed) "s" else "")
+        .joinToString("|")
 
     val unitPrice: Double?
         get() = if (foil) (card.foilPrice ?: card.price) else card.price
@@ -132,6 +171,8 @@ data class CollectionEntry(
         put("card", card.toJson()); put("quantity", quantity); put("foil", foil)
         put("addedAt", addedAt); put("binderId", binderId)
         put("addedPrice", addedPrice ?: JSONObject.NULL)
+        put("language", language); put("condition", condition); put("signed", signed)
+        put("comment", comment); put("buyPrice", buyPrice ?: JSONObject.NULL)
     }
 
     companion object {
@@ -142,6 +183,11 @@ data class CollectionEntry(
             addedAt = o.optLong("addedAt", 0L),
             binderId = o.optString("binderId").ifBlank { Binder.MAIN },
             addedPrice = o.optDoubleOrNull("addedPrice"),
+            language = o.optString("language").ifBlank { "English" },
+            condition = o.optString("condition").ifBlank { "NM" },
+            signed = o.optBoolean("signed", false),
+            comment = o.optString("comment"),
+            buyPrice = o.optDoubleOrNull("buyPrice"),
         )
     }
 }

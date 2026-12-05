@@ -29,10 +29,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -161,8 +168,7 @@ private fun Scanner(vm: AppViewModel) {
 
     var status by remember { mutableStateOf<ScanStatus>(ScanStatus.Searching) }
     var torch by remember { mutableStateOf(false) }
-    var foil by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf(0) }
+    var saveDialog by remember { mutableStateOf(false) }
 
     // Estabilidad: la misma lectura en 2 fotogramas seguidos antes de buscarla
     val tracker = remember { ScanTracker() }
@@ -170,6 +176,7 @@ private fun Scanner(vm: AppViewModel) {
     val game by rememberUpdatedState(vm.game)
     val autoAdd by rememberUpdatedState(vm.autoAdd)
     val currentStatus by rememberUpdatedState(status)
+    val paused by rememberUpdatedState(saveDialog)
 
     LaunchedEffect(vm.game) { status = ScanStatus.Searching; tracker.pendingKey = "" }
 
@@ -180,12 +187,11 @@ private fun Scanner(vm: AppViewModel) {
         }
         tracker.pendingKey = ""
         tracker.pendingCount = 0
-        selected = 0
         status = ScanStatus.Searching
     }
 
     fun onLines(lines: List<OcrLine>) {
-        if (currentStatus !is ScanStatus.Searching) return
+        if (currentStatus !is ScanStatus.Searching || paused) return
         val queries = Parsers.parse(game, lines)
         val q = queries.firstOrNull() ?: return
         val now = SystemClock.elapsedRealtime()
@@ -207,19 +213,19 @@ private fun Scanner(vm: AppViewModel) {
                 delay(1200)
                 if (status is ScanStatus.NotFound) resume(q, 3000)
             } else if (autoAdd) {
-                vm.add(cards.first(), foil, 1, vm.scanBinder, fromScan = true)
+                val lang = detectedLanguage(q) ?: vm.lastLanguage(game)
+                vm.addPending(CollectionEntry(cards.first(), 1, false, 0L, "", null, lang, vm.lastCondition()))
                 status = ScanStatus.Found(q, cards, added = true)
                 delay(1500)
                 if ((status as? ScanStatus.Found)?.query == q) resume(q, 6000)
             } else {
-                selected = 0
                 status = ScanStatus.Found(q, cards, added = false)
             }
         }
     }
 
     val analyzer = remember {
-        CardTextAnalyzer(shouldRun = { currentStatus is ScanStatus.Searching }, onLines = { onLines(it) })
+        CardTextAnalyzer(shouldRun = { currentStatus is ScanStatus.Searching && !paused }, onLines = { onLines(it) })
     }
     val executor = remember { Executors.newSingleThreadExecutor() }
 
@@ -252,80 +258,95 @@ private fun Scanner(vm: AppViewModel) {
     }
     LaunchedEffect(torch) { controller.enableTorch(torch) }
 
-    var binderMenu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-    GameSelector(vm.game, vm::selectGame)
-    Box(Modifier.fillMaxSize()) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                PreviewView(ctx).apply {
-                    scaleType = PreviewView.ScaleType.FILL_CENTER
-                    this.controller = controller
-                }
-            },
-        )
-
-        // Guía con forma de carta (63 × 88 mm)
-        Box(
-            Modifier
-                .align(Alignment.Center)
-                .padding(bottom = 80.dp)
-                .fillMaxWidth(0.72f)
-                .aspectRatio(63f / 88f)
-                .border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)), RoundedCornerShape(14.dp))
-        )
-
-        // Controles superiores
-        Row(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Pill {
-                Text("Auto", color = Color.White)
-                Spacer(Modifier.width(6.dp))
-                Switch(checked = vm.autoAdd, onCheckedChange = vm::changeAutoAdd)
-            }
-            Pill {
-                Text("Foil", color = Color.White)
-                Checkbox(checked = foil, onCheckedChange = { foil = it })
-            }
-            Pill(Modifier.clickable { torch = !torch }) {
-                Text(if (torch) "Flash ON" else "Flash", color = Color.White, modifier = Modifier.padding(8.dp))
-            }
-        }
-        Box(Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 62.dp)) {
-            Pill(Modifier.clickable { binderMenu = true }) {
-                Text("Guardar en: " + vm.binderName(vm.scanBinder), color = Color.White, modifier = Modifier.padding(8.dp))
-            }
-            androidx.compose.material3.DropdownMenu(expanded = binderMenu, onDismissRequest = { binderMenu = false }) {
-                vm.binders.forEach { b ->
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text(b.name) },
-                        onClick = { binderMenu = false; vm.changeScanBinder(b.id) },
-                    )
-                }
-            }
-        }
-
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            StatusPanel(
-                status = status,
-                selected = selected,
-                onSelect = { selected = it },
-                onAdd = { s ->
-                    vm.add(s.cards[selected], foil, 1, vm.scanBinder, fromScan = true)
-                    resume(s.query, 5000)
+        GameSelector(vm.game, vm::selectGame)
+        Box(Modifier.fillMaxSize()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    PreviewView(ctx).apply {
+                        scaleType = PreviewView.ScaleType.FILL_CENTER
+                        this.controller = controller
+                    }
                 },
-                onSkip = { s -> resume(s.query, 5000) },
-                gameHint = hintFor(vm.game),
-                onOpen = { c -> vm.open(Route.CardDetail(c)) },
             )
-            SessionBar(vm)
+
+            // Guía con forma de carta (63 × 88 mm)
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .padding(bottom = 80.dp)
+                    .fillMaxWidth(0.72f)
+                    .aspectRatio(63f / 88f)
+                    .border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)), RoundedCornerShape(14.dp))
+            )
+
+            // Controles superiores
+            Row(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Pill {
+                    Text("Auto", color = Color.White)
+                    Spacer(Modifier.width(6.dp))
+                    Switch(checked = vm.autoAdd, onCheckedChange = vm::changeAutoAdd)
+                }
+                Pill(Modifier.clickable { torch = !torch }) {
+                    Text(if (torch) "Flash ON" else "Flash", color = Color.White, modifier = Modifier.padding(8.dp))
+                }
+            }
+
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                when (val st = status) {
+                    is ScanStatus.Found -> if (st.added) {
+                        StatusText("✓ ${st.cards.first().name} añadida al lote")
+                    } else {
+                        ConfirmPanel(
+                            vm, st,
+                            onConfirm = { entry ->
+                                vm.addPending(entry)
+                                vm.rememberScanChoice(entry.card.game, entry.language, entry.condition)
+                                resume(st.query, 5000)
+                            },
+                            onSkip = { resume(st.query, 5000) },
+                            onOpen = { c -> vm.open(Route.CardDetail(c)) },
+                        )
+                    }
+                    is ScanStatus.Searching -> StatusText(hintFor(vm.game))
+                    is ScanStatus.Looking -> Surface(
+                        Modifier.fillMaxWidth().padding(8.dp), shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    ) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Buscando «${st.query.label}»…")
+                        }
+                    }
+                    is ScanStatus.NotFound -> StatusText("No se encontró «${st.query.label}». Prueba otra vez.")
+                }
+                PendingBar(vm, onSave = { saveDialog = true })
+            }
         }
     }
+
+    if (saveDialog) SaveScanDialog(vm, onDismiss = { saveDialog = false }) { binder ->
+        val n = vm.savePending(binder.id)
+        saveDialog = false
+        android.widget.Toast.makeText(context, "$n cartas guardadas en «${binder.name}»", android.widget.Toast.LENGTH_SHORT).show()
     }
+}
+
+/** Idioma que dice la propia carta (solo Magic lo imprime de forma legible). */
+private fun detectedLanguage(q: ScanQuery): String? {
+    val code = (q as? ScanQuery.ByCode)?.lang ?: return null
+    if (q.game != Game.MTG) return null
+    return mapOf(
+        "en" to "English", "es" to "Spanish", "fr" to "French", "de" to "German", "it" to "Italian",
+        "pt" to "Portuguese", "ja" to "Japanese", "ko" to "Korean", "ru" to "Russian",
+        "zhs" to "S-Chinese", "zht" to "T-Chinese",
+    )[code]
 }
 
 private fun hintFor(game: Game) = when (game) {
@@ -348,98 +369,231 @@ private fun Pill(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 }
 
 @Composable
-private fun StatusPanel(
-    status: ScanStatus,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-    onAdd: (ScanStatus.Found) -> Unit,
-    onSkip: (ScanStatus.Found) -> Unit,
-    gameHint: String,
+private fun StatusText(text: String) {
+    Surface(
+        Modifier.fillMaxWidth().padding(8.dp), shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+    ) { Text(text, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium) }
+}
+
+@Composable
+fun ChipRow(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(options.size) { i ->
+            val (value, label) = options[i]
+            FilterChip(
+                selected = value == selected, onClick = { onSelect(value) }, label = { Text(label) },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Amber, selectedLabelColor = Color.Black),
+            )
+        }
+    }
+}
+
+/** Panel para confirmar la carta: versión, idioma, estado, foil y cantidad. */
+@Composable
+private fun ConfirmPanel(
+    vm: AppViewModel,
+    found: ScanStatus.Found,
+    onConfirm: (CollectionEntry) -> Unit,
+    onSkip: () -> Unit,
     onOpen: (Card) -> Unit,
 ) {
+    val first = found.cards.first()
+    var versions by remember(found) { mutableStateOf(found.cards) }
+    var loadingVersions by remember(found) { mutableStateOf(true) }
+    var selected by remember(found) { mutableStateOf(0) }
+    var language by remember(found) { mutableStateOf(detectedLanguage(found.query) ?: vm.lastLanguage(first.game)) }
+    var condition by remember(found) { mutableStateOf(vm.lastCondition()) }
+    var foil by remember(found) { mutableStateOf(false) }
+    var qty by remember(found) { mutableStateOf(1) }
+
+    LaunchedEffect(found) {
+        val all = CardApi.versions(first)
+        versions = (found.cards + all).distinctBy { it.key }
+        loadingVersions = false
+    }
+
+    val card = versions[selected.coerceIn(0, versions.lastIndex)]
     Surface(
         Modifier.fillMaxWidth().padding(8.dp),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
     ) {
         Column(Modifier.padding(12.dp)) {
-            when (status) {
-                is ScanStatus.Searching -> Text(gameHint, style = MaterialTheme.typography.bodyMedium)
-                is ScanStatus.Looking -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Buscando «${status.query.label}»…")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AsyncImage(
+                    model = card.imageUrl, contentDescription = card.name, contentScale = ContentScale.Fit,
+                    modifier = Modifier.width(64.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp))
+                        .clickable { onOpen(card) },
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(card.name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOf(card.setName, card.number, card.versionLabel).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        formatPrice(if (foil) card.foilPrice ?: card.price else card.price, card.currency),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
-                is ScanStatus.NotFound -> Text("No se encontró «${status.query.label}». Prueba otra vez.")
-                is ScanStatus.Found -> {
-                    val card = status.cards[selected.coerceIn(0, status.cards.lastIndex)]
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (loadingVersions) "Buscando versiones…" else "Versión (${versions.size})",
+                style = MaterialTheme.typography.labelMedium, color = Muted,
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                itemsIndexed(versions) { i, c ->
+                    Column(
+                        Modifier.width(70.dp).clip(RoundedCornerShape(6.dp))
+                            .border(2.dp, if (i == selected) Amber else Color.Transparent, RoundedCornerShape(6.dp))
+                            .clickable { selected = i }.padding(3.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         AsyncImage(
-                            model = card.imageUrl, contentDescription = card.name,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.width(64.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp))
-                                .clickable { onOpen(card) },
+                            model = c.imageUrl, contentDescription = c.name,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp)),
                         )
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(card.name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text("${card.setName} · ${card.number}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                formatPrice(card.price, card.currency) +
-                                    (card.foilPrice?.let { " · foil " + formatPrice(it, card.currency) } ?: ""),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            if (status.added) Text("✓ Añadida", color = Color(0xFF81C784))
-                        }
-                    }
-                    if (!status.added) {
-                        if (status.cards.size > 1) {
-                            Spacer(Modifier.height(8.dp))
-                            Text("${status.cards.size} versiones:", style = MaterialTheme.typography.bodySmall)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                itemsIndexed(status.cards) { i, c ->
-                                    AsyncImage(
-                                        model = c.imageUrl, contentDescription = c.name,
-                                        modifier = Modifier
-                                            .width(44.dp).aspectRatio(63f / 88f)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .border(
-                                                2.dp,
-                                                if (i == selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                                RoundedCornerShape(3.dp),
-                                            )
-                                            .clickable { onSelect(i) },
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { onAdd(status) }, modifier = Modifier.weight(1f)) { Text("Añadir") }
-                            OutlinedButton(onClick = { onSkip(status) }, modifier = Modifier.weight(1f)) { Text("Saltar") }
-                        }
+                        Text(
+                            listOf(c.setCode.ifBlank { c.setName }, c.versionLabel).filter { it.isNotBlank() }.joinToString(" "),
+                            style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(formatPrice(c.price, c.currency), style = MaterialTheme.typography.labelSmall, color = Amber, maxLines = 1)
                     }
                 }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text("Idioma", style = MaterialTheme.typography.labelMedium, color = Muted)
+            ChipRow(languagesFor(card.game), language) { language = it }
+            Text("Estado", style = MaterialTheme.typography.labelMedium, color = Muted)
+            ChipRow(CONDITIONS.map { it.first to it.first }, condition) { condition = it }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = foil, onCheckedChange = { foil = it })
+                Text("Foil")
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { if (qty > 1) qty-- }) { Text("−") }
+                Text("$qty", fontWeight = FontWeight.Bold)
+                TextButton(onClick = { qty++ }) { Text("+") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { onConfirm(CollectionEntry(card, qty, foil, 0L, "", null, language, condition)) },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Confirmar carta") }
+                OutlinedButton(onClick = onSkip, modifier = Modifier.weight(1f)) { Text("Descartar") }
             }
         }
     }
 }
 
+/** Barra inferior con las cartas escaneadas pendientes de guardar. */
 @Composable
-private fun SessionBar(vm: AppViewModel) {
-    if (vm.session.isEmpty()) return
-    val total = vm.session.groupBy { it.card.currency }
-        .map { (cur, list) -> formatPrice(list.sumOf { (it.unitPrice ?: 0.0) * it.quantity }, cur) }
-        .joinToString(" + ")
+private fun PendingBar(vm: AppViewModel, onSave: () -> Unit) {
+    if (vm.pending.isEmpty()) return
+    val total = formatTotals(vm.pending.map { it.total to it.card.currency })
     Row(
-        Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.75f)).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            "${vm.session.size} escaneadas · $total",
-            color = Color.White, modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        TextButton(onClick = vm::undoLastSession) { Text("Deshacer") }
+        Column(Modifier.weight(1f)) {
+            Text("${vm.pending.sumOf { it.quantity }} cartas escaneadas", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text(total, color = Amber, style = MaterialTheme.typography.bodySmall)
+        }
+        TextButton(onClick = vm::undoLastPending) { Text("Deshacer") }
+        Button(onClick = onSave) { Text("Guardar") }
     }
+}
+
+/** Revisar el lote escaneado y guardarlo en una colección o lista (existente o nueva). */
+@Composable
+fun SaveScanDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave: (Binder) -> Unit) {
+    var listsTab by remember { mutableStateOf(false) }
+    var target by remember { mutableStateOf<String?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<CollectionEntry?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Guardar ${vm.pending.sumOf { it.quantity }} cartas") },
+        text = {
+            Column {
+                LazyColumn(Modifier.heightIn(max = 220.dp)) {
+                    items(vm.pending.toList(), key = { it.id }) { e ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { editing = e }.padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AsyncImage(e.card.imageUrl, null, contentScale = ContentScale.Crop,
+                                modifier = Modifier.width(30.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp)))
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(e.card.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    listOf(e.card.number, e.card.versionLabel, languageLabel(e.language), e.condition, if (e.foil) "Foil" else "")
+                                        .filter { it.isNotBlank() }.joinToString(" · "),
+                                    color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                )
+                            }
+                            Text("×${e.quantity}", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                TextButton(onClick = { confirmClear = true }) { Text("Vaciar lote", color = Down) }
+                HorizontalDivider()
+                Row {
+                    FilterChip(!listsTab, { listsTab = false; target = null }, { Text("Colecciones") })
+                    Spacer(Modifier.width(6.dp))
+                    FilterChip(listsTab, { listsTab = true; target = null }, { Text("Listas") })
+                }
+                val options = if (listsTab) vm.lists else vm.collections
+                LazyColumn(Modifier.heightIn(max = 180.dp)) {
+                    items(options, key = { it.id }) { b ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .background(if (target == b.id) Panel2 else Color.Transparent)
+                                .clickable { target = b.id }.padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(binderColor(b.color)))
+                            Spacer(Modifier.width(8.dp))
+                            Text(b.name, Modifier.weight(1f))
+                            Text("${vm.collection.filter { it.binderId == b.id }.sumOf { it.quantity }}", color = Muted)
+                        }
+                    }
+                }
+                TextButton(onClick = { creating = true }) {
+                    Text(if (listsTab) "+ Nueva lista" else "+ Nueva colección")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = target != null && vm.pending.isNotEmpty(), onClick = {
+                vm.binders.firstOrNull { it.id == target }?.let(onSave)
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Seguir escaneando") } },
+    )
+
+    if (creating) NameDialog(if (listsTab) "Nueva lista" else "Nueva colección", confirm = "Crear", onDismiss = { creating = false }) {
+        target = vm.addBinder(it, listsTab).id
+        creating = false
+    }
+    editing?.let { e ->
+        EntryEditDialog(e, showBinder = false, vm = vm, onDismiss = { editing = null }) { new ->
+            vm.updatePending(e, new); editing = null
+        }
+    }
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("¿Vaciar el lote?") },
+        text = { Text("Se descartan las cartas escaneadas sin guardar.") },
+        confirmButton = { TextButton(onClick = { vm.clearPending(); confirmClear = false; onDismiss() }) { Text("Vaciar") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancelar") } },
+    )
 }
