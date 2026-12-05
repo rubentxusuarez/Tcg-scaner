@@ -14,13 +14,12 @@ Juegos soportados:
 
 ## Funciones
 
-- Escaneo continuo con OCR en el propio móvil (ML Kit, sin Google Play Services).
-- Modo **Auto**: añade la carta sola en cuanto la reconoce, para ir pasando cartas rápido.
-- Selección de versión/variante cuando hay varias (p. ej. Parallel en One Piece).
-- Foil, flash, deshacer la última carta.
-- Colección guardada en el móvil, con cantidades y valor total.
-- Búsqueda manual por nombre o código.
-- Exportar la colección a CSV.
+- **Inicio**: valor total de la colección (con lo que ha subido o bajado desde que añadiste las cartas), últimas cartas añadidas, ediciones y mazos.
+- **Buscar**: cartas por nombre o código, y exploración de **ediciones** con todas sus cartas, ordenables por número, precio o nombre.
+- **Ficha de carta**: imagen, texto, precios Normal/Foil por tienda, todas sus **versiones** y, en Magic, **legalidades y reglas**.
+- **Colección** con **carpetas** (binders), valor por carpeta, vista cuadrícula o lista, mover cartas entre carpetas, actualizar precios y exportar a CSV.
+- **Mazos**: crear mazos por juego y formato, añadir cartas buscando o desde tu colección, principal/banquillo/comandante, curva de coste, copiar o compartir la lista.
+- **Escanear**: OCR en el propio móvil (ML Kit), modo **Auto**, foil, flash, elegir la carpeta destino y deshacer.
 
 ## Instalar
 

@@ -341,7 +341,7 @@ private fun AddToDeckDialog(vm: AppViewModel, deck: Deck, onDismiss: () -> Unit)
                         .map { it.card }.distinctBy { it.key }
                 } else results
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(list, key = { it.key }) { c ->
+                    items(list) { c ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             AsyncImage(c.imageUrl, null, contentScale = ContentScale.Crop,
                                 modifier = Modifier.width(36.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp)))
