@@ -60,10 +60,66 @@ class TcgApp : Application(), ImageLoaderFactory {
         Cardmarket.init(this)
     }
 
+    /**
+     * Varios servidores de imágenes (Cloudflare) rechazan las peticiones que se identifican como
+     * "okhttp": se piden como un navegador. Si una imagen falla se prueba una alternativa.
+     */
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
-        .components { add(SvgDecoder.Factory()) }
+        .okHttpClient {
+            okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    chain.proceed(
+                        chain.request().newBuilder()
+                            .header("User-Agent", BROWSER_UA)
+                            .header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5")
+                            .build()
+                    )
+                }
+                .build()
+        }
+        .components {
+            add(SvgDecoder.Factory())
+            add(FallbackInterceptor())
+        }
+        .respectCacheHeaders(false)   // guarda las imágenes en caché aunque el servidor diga que no
+        .placeholder(android.graphics.drawable.ColorDrawable(0xFF2A2A30.toInt()))
+        .error(android.graphics.drawable.ColorDrawable(0xFF3A2A2A.toInt()))
         .crossfade(true)
         .build()
+}
+
+const val BROWSER_UA =
+    "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+
+/** Si una imagen falla, la vuelve a pedir a otra fuente conocida. */
+class FallbackInterceptor : coil.intercept.Interceptor {
+    override suspend fun intercept(chain: coil.intercept.Interceptor.Chain): coil.request.ImageResult {
+        val result = chain.proceed(chain.request)
+        if (result is coil.request.SuccessResult) return result
+        val url = chain.request.data as? String ?: return result
+        for (alt in imageFallbacks(url)) {
+            val r = chain.proceed(chain.request.newBuilder().data(alt).build())
+            if (r is coil.request.SuccessResult) return r
+        }
+        return result
+    }
+}
+
+fun imageFallbacks(url: String): List<String> {
+    val out = mutableListOf<String>()
+    // One Piece: web oficial de Bandai con el mismo identificador de imagen (OP01-013_p1)
+    Regex("""optcgapi\.com/media/static/Card_Images/([^/.]+)\.\w+""").find(url)?.groupValues?.get(1)?.let { id ->
+        out += "https://en.onepiece-cardgame.com/images/cardlist/card/$id.png"
+        out += "https://asia-en.onepiece-cardgame.com/images/cardlist/card/$id.png"
+    }
+    // Dragon Ball Fusion World: otras extensiones de la web oficial
+    if ("dbs-cardgame.com/fw/images/cards" in url) {
+        val base = url.substringBeforeLast('.')
+        out += listOf("$base.png", "$base.webp", "$base.jpg").filter { it != url }
+    }
+    // Scryfall: si falla la imagen grande, la pequeña
+    if ("cards.scryfall.io/normal/" in url) out += url.replace("/normal/", "/small/")
+    return out
 }
 
 // ---------------------------------------------------------------- Colores

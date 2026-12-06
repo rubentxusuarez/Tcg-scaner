@@ -505,6 +505,7 @@ object CardApi {
         val image = Regex("""(?:https://www\.dbs-cardgame\.com)?(/fw/images/cards/card/[^"'\s)]*$quoted[^"'\s)]*\.(?:webp|png|jpg))""")
             .find(html)?.groupValues?.get(1)
             ?.let { "https://www.dbs-cardgame.com$it" }
+            ?: "https://www.dbs-cardgame.com/fw/images/cards/card/en/$code.webp"
         return listOf(
             Card(
                 game = Game.DBFW,
