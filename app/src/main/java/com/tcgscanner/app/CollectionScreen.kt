@@ -111,6 +111,8 @@ fun rememberCsvExporter(vm: AppViewModel): (String?, String) -> Unit {
 
 @Composable
 fun CollectionScreen(vm: AppViewModel) {
+    var settings by remember { mutableStateOf(false) }
+    if (settings) BackupDialog(vm) { settings = false }
     var creating by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
@@ -127,6 +129,8 @@ fun CollectionScreen(vm: AppViewModel) {
                             DropdownMenuItem(text = { Text("Actualizar precios") }, onClick = { menu = false; vm.refreshPrices() })
                             DropdownMenuItem(text = { Text("Exportar todas las colecciones (CSV)") },
                                 onClick = { menu = false; export(null, "coleccion_completa") })
+                            DropdownMenuItem(text = { Text("Copia de seguridad y actualizaciones") },
+                                onClick = { menu = false; settings = true })
                         }
                     }
                 })
@@ -243,7 +247,16 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
     var onlyGame by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<CollectionEntry?>(null) }
+    var importResult by remember { mutableStateOf<String?>(null) }
     val export = rememberCsvExporter(vm)
+    val context = LocalContext.current
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && binderId != null) {
+            val text = runCatching { context.contentResolver.openInputStream(uri)?.use { it.reader().readText() } }.getOrNull()
+            if (text == null) Toast.makeText(context, "No se ha podido leer el archivo", Toast.LENGTH_SHORT).show()
+            else vm.importCsv(text, binderId) { importResult = it }
+        }
+    }
 
     val all = if (binderId == null) vm.owned else vm.entriesOf(binderId)
     val isList = binderId != null && vm.isList(binderId)
@@ -261,6 +274,8 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Exportar CSV (Cardmarket)") },
                                 onClick = { menu = false; export(binderId, title) })
+                            if (binderId != null) DropdownMenuItem(text = { Text("Importar CSV (Cardmarket)") },
+                                onClick = { menu = false; importer.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "*/*")) })
                             DropdownMenuItem(text = { Text(if (grid) "Ver como lista" else "Ver como cuadrícula") },
                                 onClick = { menu = false; grid = !grid })
                             DropdownMenuItem(text = { Text(if (onlyGame) "Mostrar todos los juegos" else "Solo ${vm.game.short}") },
@@ -276,6 +291,10 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                     }
                 },
             )
+            vm.importing?.let {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Amber)
+                Text(it, color = Amber, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp))
+            }
             SearchBox(filter, { filter = it }, "Buscar en ${title.lowercase()}")
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 EntrySort.entries.forEach { s ->
@@ -327,6 +346,14 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
     }
 
     if (adding && binderId != null) ManualAddDialog(vm, binderId) { adding = false }
+    importResult?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { importResult = null },
+            title = { Text("Importación terminada") },
+            text = { Text(msg) },
+            confirmButton = { TextButton(onClick = { importResult = null }) { Text("Vale") } },
+        )
+    }
     editing?.let { e ->
         EntryEditDialog(e, showBinder = true, vm = vm, onDismiss = { editing = null }) { new ->
             vm.updateEntry(e, new); editing = null

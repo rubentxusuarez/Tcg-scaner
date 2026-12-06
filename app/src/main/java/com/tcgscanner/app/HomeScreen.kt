@@ -19,6 +19,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,6 +49,8 @@ import coil.compose.AsyncImage
 
 @Composable
 fun HomeScreen(vm: AppViewModel) {
+    var settings by remember { mutableStateOf(false) }
+    if (settings) BackupDialog(vm) { settings = false }
     var sets by remember(vm.game) { mutableStateOf(vm.setsCache[vm.game]) }
     LaunchedEffect(vm.game) {
         if (sets == null && vm.game.hasSets) {
@@ -55,10 +62,23 @@ fun HomeScreen(vm: AppViewModel) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            Text(
-                "TCG Scanner", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-            )
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "TCG Scanner", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                if (vm.update != null) {
+                    TextButton(onClick = { vm.updateDismissed = false }) { Text("Actualizar", color = Amber) }
+                }
+                IconButton(onClick = { settings = true }) { Icon(Icons.Default.Settings, "Copia y actualizaciones") }
+            }
+            if (vm.backupFolder == null) {
+                Text(
+                    "Copia automática desactivada · toca el engranaje",
+                    color = Down, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 16.dp).clickable { settings = true },
+                )
+            }
             GameSelector(vm.game, vm::selectGame)
         }
 

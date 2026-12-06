@@ -88,4 +88,5 @@ fun App(vm: AppViewModel = viewModel()) {
             } }
         }
     }
+    AppDialogs(vm)
 }

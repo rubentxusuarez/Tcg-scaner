@@ -2,6 +2,9 @@ package com.tcgscanner.app
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +29,8 @@ sealed class Route {
     data class BinderView(val binderId: String?) : Route()   // null = toda la colección
     data class DeckView(val deckId: String) : Route()
 }
+
+const val BACKUP_NAME = "tcgscanner_copia.json"
 
 enum class Tab(val label: String) { HOME("Inicio"), SEARCH("Buscar"), COLLECTION("Colección"), DECKS("Mazos"), SCAN("Escanear") }
 
@@ -94,16 +99,163 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) { load() }
-            binders.clear(); binders.addAll(loaded.first)
-            collection.clear(); collection.addAll(loaded.second)
-            decks.clear(); decks.addAll(loaded.third)
-            pending.clear(); pending.addAll(loadedPending)
-            if (binders.none { it.id == Binder.MAIN }) binders.add(0, Binder(Binder.MAIN, "Colección general", 0))
+            apply(loaded)
+            // Primera vez (o reinstalación): ofrecer recuperar la copia automática
+            if (loaded.isEmpty() && backupUri == null && !prefs.getBoolean("welcomed", false)) showWelcome = true
+            update = Updater.check()
         }
         prefetchCatalog(game)
     }
 
-    private var loadedPending: List<CollectionEntry> = emptyList()
+    /** Todo lo que se guarda (en el móvil y en la copia de seguridad). */
+    class Data(
+        val binders: List<Binder>, val collection: List<CollectionEntry>,
+        val decks: List<Deck>, val pending: List<CollectionEntry>,
+    ) {
+        fun isEmpty() = collection.isEmpty() && decks.isEmpty() && pending.isEmpty() && binders.size <= 1
+    }
+
+    private fun apply(d: Data) {
+        binders.clear(); binders.addAll(d.binders)
+        collection.clear(); collection.addAll(d.collection)
+        decks.clear(); decks.addAll(d.decks)
+        pending.clear(); pending.addAll(d.pending)
+        if (binders.none { it.id == Binder.MAIN }) binders.add(0, Binder(Binder.MAIN, "Colección general", 0))
+    }
+
+    private fun parseData(o: JSONObject): Data {
+        fun <T> arr(k: String, f: (JSONObject) -> T): List<T> = o.optJSONArray(k)?.let { a ->
+            (0 until a.length()).mapNotNull { runCatching { f(a.getJSONObject(it)) }.getOrNull() }
+        } ?: emptyList()
+        return Data(
+            arr("binders") { Binder.fromJson(it) }, arr("collection") { CollectionEntry.fromJson(it) },
+            arr("decks") { Deck.fromJson(it) }, arr("pending") { CollectionEntry.fromJson(it) },
+        )
+    }
+
+    private fun dataJson(): JSONObject {
+        val o = JSONObject()
+        o.put("app", "TCGScanner"); o.put("savedAt", System.currentTimeMillis())
+        o.put("binders", JSONArray().also { a -> binders.toList().forEach { a.put(it.toJson()) } })
+        o.put("collection", JSONArray().also { a -> collection.toList().forEach { a.put(it.toJson()) } })
+        o.put("decks", JSONArray().also { a -> decks.toList().forEach { a.put(it.toJson()) } })
+        o.put("pending", JSONArray().also { a -> pending.toList().forEach { a.put(it.toJson()) } })
+        return o
+    }
+
+    // ------------------------------------------------------------ Actualizaciones
+
+    var update by mutableStateOf<Updater.Update?>(null)
+    var updateDismissed by mutableStateOf(false)
+
+    fun checkUpdates(onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            update = Updater.check()
+            updateDismissed = false
+            onResult(update != null)
+        }
+    }
+
+    // ------------------------------------------------------------ Copia de seguridad automática
+
+    var showWelcome by mutableStateOf(false)
+    private var backupUri: Uri? = prefs.getString("backupUri", null)?.let { Uri.parse(it) }
+    var backupFolder by mutableStateOf(backupUri?.let { folderLabel(it) })
+        private set
+    var lastBackup by mutableStateOf(prefs.getLong("lastBackup", 0L))
+        private set
+
+    private fun folderLabel(u: Uri) = runCatching {
+        DocumentFile.fromTreeUri(getApplication<Application>(), u)?.name
+    }.getOrNull() ?: u.lastPathSegment?.substringAfterLast(':') ?: "carpeta"
+
+    private fun backupFile(create: Boolean): DocumentFile? {
+        val tree = DocumentFile.fromTreeUri(getApplication<Application>(), backupUri ?: return null) ?: return null
+        return tree.findFile(BACKUP_NAME) ?: if (create) tree.createFile("application/json", BACKUP_NAME) else null
+    }
+
+    /**
+     * Elige la carpeta de la copia. Si ya hay una copia allí y la app está vacía (o [restore] es true),
+     * se carga. Devuelve un mensaje para el usuario.
+     */
+    suspend fun setBackupFolder(uri: Uri, restore: Boolean): String {
+        val ctx = getApplication<Application>()
+        runCatching {
+            ctx.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        backupUri = uri
+        prefs.edit().putString("backupUri", uri.toString()).putBoolean("welcomed", true).apply()
+        backupFolder = folderLabel(uri)
+        showWelcome = false
+        val existing = withContext(Dispatchers.IO) { backupFile(false) }
+        if (existing != null && (restore || collection.isEmpty())) {
+            val data = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.openInputStream(existing.uri)?.use { parseData(JSONObject(it.reader().readText())) }
+                }.getOrNull()
+            }
+            if (data != null) {
+                apply(data)
+                save()
+                return "Copia cargada: ${data.collection.sumOf { it.quantity }} cartas, ${data.decks.size} mazos"
+            }
+            return "No se ha podido leer la copia de esa carpeta"
+        }
+        save()
+        return "Copia automática activada en «${backupFolder}»"
+    }
+
+    fun dismissWelcome() {
+        showWelcome = false
+        prefs.edit().putBoolean("welcomed", true).apply()
+    }
+
+    private fun writeBackup(json: String) {
+        if (backupUri == null) return
+        runCatching {
+            val f = backupFile(true) ?: return
+            getApplication<Application>().contentResolver.openOutputStream(f.uri, "wt")?.use { it.write(json.toByteArray()) }
+            val now = System.currentTimeMillis()
+            prefs.edit().putLong("lastBackup", now).apply()
+            viewModelScope.launch { lastBackup = now }
+        }
+    }
+
+    // ------------------------------------------------------------ Importar CSV (formato Cardmarket)
+
+    var importing by mutableStateOf<String?>(null)
+        private set
+
+    /** Importa un CSV con las columnas de Cardmarket en la colección o lista indicada. */
+    fun importCsv(text: String, binderId: String, done: (String) -> Unit) {
+        viewModelScope.launch {
+            val rows = CsvImport.parse(text)
+            var ok = 0
+            val failed = mutableListOf<String>()
+            rows.forEachIndexed { i, r ->
+                importing = "Importando ${i + 1}/${rows.size}…"
+                val card = CsvImport.resolve(r)
+                if (card == null) failed += r.name.ifBlank { r.cn }
+                else {
+                    addEntry(
+                        CollectionEntry(
+                            card, r.quantity, false, 0L, binderId, null,
+                            r.language.ifBlank { "English" }, r.condition.ifBlank { "NM" },
+                            r.signed, r.comment, r.buyPrice,
+                        )
+                    )
+                    ok++
+                }
+            }
+            importing = null
+            done(
+                "$ok cartas importadas" + if (failed.isEmpty()) "" else
+                    ". No encontradas (${failed.size}): " + failed.take(5).joinToString(", ") + if (failed.size > 5) "…" else ""
+            )
+        }
+    }
 
     val collections get() = binders.filter { !it.isList }
     val lists get() = binders.filter { it.isList }
@@ -297,36 +449,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ Disco
 
-    private fun load(): Triple<List<Binder>, List<CollectionEntry>, List<Deck>> = try {
+    private fun load(): Data = try {
         if (dataFile.exists()) {
-            val o = JSONObject(dataFile.readText())
-            fun <T> arr(k: String, f: (JSONObject) -> T): List<T> = o.optJSONArray(k)?.let { a ->
-                (0 until a.length()).mapNotNull { runCatching { f(a.getJSONObject(it)) }.getOrNull() }
-            } ?: emptyList()
-            loadedPending = arr("pending") { CollectionEntry.fromJson(it) }
-            Triple(arr("binders") { Binder.fromJson(it) }, arr("collection") { CollectionEntry.fromJson(it) }, arr("decks") { Deck.fromJson(it) })
+            parseData(JSONObject(dataFile.readText()))
         } else if (file.exists()) {
             // Migración desde la versión 1
             val a = JSONArray(file.readText())
             val entries = (0 until a.length()).mapNotNull { runCatching { CollectionEntry.fromJson(a.getJSONObject(it)) }.getOrNull() }
-            Triple(emptyList(), entries, emptyList())
-        } else Triple(emptyList(), emptyList(), emptyList())
+            Data(emptyList(), entries, emptyList(), emptyList())
+        } else Data(emptyList(), emptyList(), emptyList(), emptyList())
     } catch (e: Exception) {
-        Triple(emptyList(), emptyList(), emptyList())
+        Data(emptyList(), emptyList(), emptyList(), emptyList())
     }
 
     private fun save() {
-        val b = binders.toList(); val c = collection.toList(); val d = decks.toList(); val pe = pending.toList()
+        val json = dataJson().toString()
         viewModelScope.launch(Dispatchers.IO) {
-            val o = JSONObject()
-            o.put("binders", JSONArray().also { a -> b.forEach { a.put(it.toJson()) } })
-            o.put("collection", JSONArray().also { a -> c.forEach { a.put(it.toJson()) } })
-            o.put("decks", JSONArray().also { a -> d.forEach { a.put(it.toJson()) } })
-            o.put("pending", JSONArray().also { a -> pe.forEach { a.put(it.toJson()) } })
             synchronized(this@AppViewModel) {
                 val tmp = File(dataFile.parentFile, "data_v2.json.tmp")
-                tmp.writeText(o.toString())
+                tmp.writeText(json)
                 tmp.renameTo(dataFile)
+                writeBackup(json)
             }
         }
     }

@@ -12,13 +12,30 @@ android {
         applicationId = "com.tcgscanner.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "3.1"
+        // En GitHub Actions el número de versión es el número de compilación
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "3.2 (build $build)"
+        buildConfigField("String", "UPDATE_REPO", "\"rubentxusuarez/Tcg-scaner\"")
+    }
+
+    // Firma fija: la clave va cifrada en el repo y la contraseña es un secreto de GitHub.
+    // Sin contraseña (en local) se firma con la clave de depuración.
+    val signingPassword = System.getenv("SIGNING_PASSWORD")
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("release.jks")
+            storePassword = signingPassword
+            keyAlias = "tcgscanner"
+            keyPassword = signingPassword
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = if (!signingPassword.isNullOrBlank()) signingConfigs.getByName("fixed")
+            else signingConfigs.getByName("debug")
         }
     }
 
@@ -31,6 +48,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -58,5 +76,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
+    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }
