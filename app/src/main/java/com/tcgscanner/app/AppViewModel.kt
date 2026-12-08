@@ -592,6 +592,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         out.write(csvFor(rows).toByteArray(Charsets.UTF_8))
     }
 
+    /**
+     * CSV para importar en CardTrader: sin cabecera (la leería como una carta), sin cn
+     * (CardTrader rechaza sufijos como "217p") y con el precio en euros con punto decimal.
+     * Columnas: cardmarketId,quantity,name,condition,language,price
+     */
+    fun exportCardTrader(out: OutputStream, binderId: String? = null) {
+        val rows = if (binderId == null) owned else collection.filter { it.binderId == binderId }
+        val sb = StringBuilder()
+        for (e in rows) {
+            val c = e.card
+            sb.append(listOf(
+                c.cardmarketId?.toString() ?: "",
+                e.quantity.toString(),
+                c.cmName.ifBlank { c.oracleName.ifBlank { c.name } },
+                e.condition,
+                e.language,
+                e.unitPrice?.let { String.format(Locale.US, "%.2f", it) } ?: "",
+            ).joinToString(",") { csv(it) })
+            sb.append('\n')
+        }
+        out.write(sb.toString().toByteArray(Charsets.UTF_8))
+    }
+
     fun csvFor(rows: List<CollectionEntry>): String {
         val sb = StringBuilder("cardmarketId,quantity,name,set,setCode,cn,condition,language,isSigned,price,comment,buyPrice\n")
         fun num(d: Double?) = d?.let { String.format(Locale.US, "%.2f", it) } ?: ""

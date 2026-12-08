@@ -95,19 +95,23 @@ fun NameDialog(title: String, initial: String = "", confirm: String = "Guardar",
     )
 }
 
-/** Lanza el selector de archivo para guardar un CSV en formato Cardmarket. */
+/** Lanza el selector de archivo para guardar un CSV (formato Cardmarket o, con [cardTrader], el de CardTrader). */
 @Composable
-fun rememberCsvExporter(vm: AppViewModel): (String?, String) -> Unit {
+fun rememberCsvExporter(vm: AppViewModel, cardTrader: Boolean = false): (String?, String) -> Unit {
     val context = LocalContext.current
     val target = remember { arrayOfNulls<String>(1) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) {
-            runCatching { context.contentResolver.openOutputStream(uri)?.use { vm.exportCsv(it, target[0]) } }
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    if (cardTrader) vm.exportCardTrader(it, target[0]) else vm.exportCsv(it, target[0])
+                }
+            }
                 .onSuccess { Toast.makeText(context, "CSV exportado", Toast.LENGTH_SHORT).show() }
                 .onFailure { Toast.makeText(context, "Error al exportar", Toast.LENGTH_SHORT).show() }
         }
     }
-    return { id, name -> target[0] = id; launcher.launch(safeFileName(name) + ".csv") }
+    return { id, name -> target[0] = id; launcher.launch(safeFileName(name) + (if (cardTrader) " CardTrader" else "") + ".csv") }
 }
 
 @Composable
@@ -119,6 +123,7 @@ fun CollectionScreen(vm: AppViewModel) {
     var menu by remember { mutableStateOf(false) }
     val listsTab = vm.collectionTabLists
     val export = rememberCsvExporter(vm)
+    val exportCt = rememberCsvExporter(vm, cardTrader = true)
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 90.dp)) {
@@ -130,6 +135,8 @@ fun CollectionScreen(vm: AppViewModel) {
                             DropdownMenuItem(text = { Text("Actualizar precios") }, onClick = { menu = false; vm.refreshPrices() })
                             DropdownMenuItem(text = { Text("Exportar todas las colecciones (CSV)") },
                                 onClick = { menu = false; export(null, "coleccion_completa") })
+                            DropdownMenuItem(text = { Text("Exportar todo para CardTrader (CSV)") },
+                                onClick = { menu = false; exportCt(null, "coleccion_completa") })
                             DropdownMenuItem(text = { Text("Copia de seguridad y actualizaciones") },
                                 onClick = { menu = false; settings = true })
                         }
@@ -257,6 +264,7 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
     fun toggle(e: CollectionEntry) { if (e.id in selected) selected.remove(e.id) else selected.add(e.id) }
     androidx.activity.compose.BackHandler(enabled = selecting) { selected.clear() }
     val export = rememberCsvExporter(vm)
+    val exportCt = rememberCsvExporter(vm, cardTrader = true)
     val context = LocalContext.current
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && binderId != null) {
@@ -324,6 +332,8 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                             })
                             DropdownMenuItem(text = { Text("Exportar CSV (Cardmarket)") },
                                 onClick = { menu = false; export(binderId, title) })
+                            DropdownMenuItem(text = { Text("Exportar CSV (CardTrader)") },
+                                onClick = { menu = false; exportCt(binderId, title) })
                             if (binderId != null) DropdownMenuItem(text = { Text("Importar CSV (Cardmarket)") },
                                 onClick = { menu = false; importer.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "*/*")) })
                             DropdownMenuItem(text = { Text(if (grid) "Ver como lista" else "Ver como cuadrícula") },
