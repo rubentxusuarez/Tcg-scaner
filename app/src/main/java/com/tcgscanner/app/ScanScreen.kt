@@ -551,17 +551,68 @@ private fun ConfirmPanel(
 @Composable
 private fun PendingBar(vm: AppViewModel, onSave: () -> Unit) {
     if (vm.pending.isEmpty()) return
+    var review by remember { mutableStateOf(false) }
     val total = formatTotals(vm.pending.map { it.total to it.card.currency })
     Row(
         Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.75f)).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("${vm.pending.sumOf { it.quantity }} cartas escaneadas", color = Color.White, fontWeight = FontWeight.SemiBold)
-            Text(total, color = Amber, style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.weight(1f).clickable { review = true }) {
+            Text("${vm.pending.sumOf { it.quantity }} cartas escaneadas  ›", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text("$total · toca para ver y editar", color = Amber, style = MaterialTheme.typography.bodySmall)
         }
         TextButton(onClick = vm::undoLastPending) { Text("Deshacer") }
         Button(onClick = onSave) { Text("Guardar") }
+    }
+    if (review) PendingReviewDialog(vm, onDismiss = { review = false }, onSave = { review = false; onSave() })
+}
+
+/** Lista del lote escaneado: ver, cambiar cantidades, quitar o editar cada carta. */
+@Composable
+private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave: () -> Unit) {
+    var editing by remember { mutableStateOf<CollectionEntry?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Lote escaneado (${vm.pending.sumOf { it.quantity }})") },
+        text = {
+            if (vm.pending.isEmpty()) Text("No queda ninguna carta.", color = Muted)
+            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                items(vm.pending.toList(), key = { it.id }) { e ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { editing = e }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AsyncImage(e.card.imageUrl, null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(38.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp)))
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(e.card.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                listOf(e.card.setCode.ifBlank { e.card.setName }, e.card.number, e.card.versionLabel)
+                                    .filter { it.isNotBlank() }.joinToString(" · "),
+                                color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                            )
+                            Text(
+                                listOf(languageLabel(e.language), e.condition, if (e.foil) "Foil" else "", formatPrice(e.unitPrice, e.card.currency))
+                                    .filter { it.isNotBlank() }.joinToString(" · "),
+                                color = Amber, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                            )
+                        }
+                        TextButton(onClick = { vm.updatePending(e, e.copy(quantity = e.quantity - 1)) }) { Text("−") }
+                        Text("${e.quantity}", fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { vm.updatePending(e, e.copy(quantity = e.quantity + 1)) }) { Text("+") }
+                        TextButton(onClick = { vm.updatePending(e, e.copy(quantity = 0)) }) { Text("✕", color = Down) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = vm.pending.isNotEmpty(), onClick = onSave) { Text("Guardar…") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Seguir escaneando") } },
+    )
+    editing?.let { e ->
+        EntryEditDialog(e, showBinder = false, vm = vm, onDismiss = { editing = null }) { new ->
+            vm.updatePending(e, new); editing = null
+        }
     }
 }
 

@@ -498,17 +498,45 @@ fun EntryEditDialog(
     var buy by remember { mutableStateOf(e.buyPrice?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "") }
     var comment by remember { mutableStateOf(e.comment) }
     var binder by remember { mutableStateOf(e.binderId) }
+    var card by remember { mutableStateOf(e.card) }
+    var versions by remember { mutableStateOf(listOf(e.card)) }
+    androidx.compose.runtime.LaunchedEffect(e.card.key) {
+        versions = (listOf(e.card) + CardApi.versions(e.card)).distinctBy { it.key }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(e.card.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = { Text(card.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+            LazyColumn(Modifier.heightIn(max = 480.dp)) {
                 item {
                     Text(
-                        listOf(e.card.setName, e.card.number, e.card.versionLabel).filter { it.isNotBlank() }.joinToString(" · "),
+                        listOf(card.setName, card.number, card.versionLabel, formatPrice(if (foil) card.foilPrice ?: card.price else card.price, card.currency))
+                            .filter { it.isNotBlank() }.joinToString(" · "),
                         color = Muted, style = MaterialTheme.typography.bodySmall,
                     )
+                    if (versions.size > 1) {
+                        Pad(4)
+                        Text("Versión (${versions.size})", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(versions, key = { it.key }) { v ->
+                                Column(
+                                    Modifier.width(62.dp).clip(RoundedCornerShape(6.dp))
+                                        .background(if (v.key == card.key) Color(0xFF4A3A14) else Color.Transparent)
+                                        .clickable { card = v }.padding(3.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    AsyncImage(v.imageUrl, null, contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp)))
+                                    Text(
+                                        listOf(v.setCode.ifBlank { v.setName }, v.versionLabel).filter { it.isNotBlank() }.joinToString(" "),
+                                        style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(formatPrice(v.price, v.currency), style = MaterialTheme.typography.labelSmall, color = Amber, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Cantidad", Modifier.weight(1f))
                         TextButton(onClick = { if (qty > 0) qty-- }) { Text("−") }
@@ -545,6 +573,7 @@ fun EntryEditDialog(
             TextButton(onClick = {
                 onSave(
                     e.copy(
+                        card = card,
                         quantity = qty, language = language, condition = condition, foil = foil, signed = signed,
                         buyPrice = buy.trim().toDoubleOrNull(), comment = comment.trim(),
                         binderId = if (showBinder) binder else e.binderId,
@@ -552,7 +581,12 @@ fun EntryEditDialog(
                 )
             }) { Text("Guardar") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onSave(e.copy(quantity = 0)) }) { Text("Eliminar", color = Down) }
+                TextButton(onClick = onDismiss) { Text("Cancelar") }
+            }
+        },
     )
 }
 

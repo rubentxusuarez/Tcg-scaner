@@ -402,7 +402,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updatePending(old: CollectionEntry, new: CollectionEntry) {
         val i = pending.indexOfFirst { it.id == old.id }
         if (i < 0) return
-        if (new.quantity <= 0) pending.removeAt(i) else pending[i] = new.copy(binderId = "")
+        pending.removeAt(i)
+        if (new.quantity > 0) {
+            val n = new.copy(binderId = "")
+            // Si al cambiar versión/idioma coincide con otra del lote, se juntan
+            val j = pending.indexOfFirst { it.id == n.id }
+            if (j >= 0) pending[j] = pending[j].copy(quantity = pending[j].quantity + n.quantity)
+            else pending.add(i.coerceAtMost(pending.size), n)
+        }
         save()
     }
 
