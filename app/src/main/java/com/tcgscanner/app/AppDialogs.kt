@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
@@ -97,10 +98,24 @@ private fun UpdateDialog(vm: AppViewModel, u: Updater.Update) {
     )
 }
 
+/** Pide el permiso para la copia automática (Android 11+: ajuste del sistema; antes: permiso normal). */
+@Composable
+fun rememberBackupAccessRequest(vm: AppViewModel): () -> Unit {
+    val context = LocalContext.current
+    val legacy = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.onResume() }
+    return {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            Toast.makeText(context, "Activa «Permitir acceso para gestionar todos los archivos» y vuelve atrás", Toast.LENGTH_LONG).show()
+            AutoBackup.openAccessSettings(context)
+        } else legacy.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    }
+}
+
 @Composable
 private fun WelcomeDialog(vm: AppViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val request = rememberBackupAccessRequest(vm)
     val pick = rememberFolderPicker { uri ->
         scope.launch {
             val msg = vm.setBackupFolder(uri, restore = true)
@@ -112,16 +127,21 @@ private fun WelcomeDialog(vm: AppViewModel) {
         title = { Text("Copia automática") },
         text = {
             Column {
-                Text("Elige una carpeta del móvil (por ejemplo, Documentos/TCGScanner).")
+                Text("Para no perder nunca tus cartas, la app guarda sola una copia en ${AutoBackup.FOLDER_LABEL} cada vez que cambias algo.")
                 Pad(6)
-                Text("• La app guardará ahí una copia de tus colecciones, listas y mazos cada vez que cambies algo.")
-                Text("• Si reinstalas la app o la pasas a otro móvil, elige la misma carpeta y se cargará sola.")
+                Text("Si reinstalas la app o actualizas, la copia se carga sola.")
                 Pad(6)
-                Text("Si ya tenías una copia, elige su carpeta.", fontWeight = FontWeight.SemiBold)
+                Text("Solo hay que dar un permiso una vez: en la pantalla que se abre, activa «Permitir acceso para gestionar todos los archivos» y vuelve atrás.",
+                    fontWeight = FontWeight.SemiBold)
             }
         },
-        confirmButton = { TextButton(onClick = pick) { Text("Elegir carpeta") } },
-        dismissButton = { TextButton(onClick = { vm.dismissWelcome() }) { Text("Ahora no") } },
+        confirmButton = { TextButton(onClick = request) { Text("Activar") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = pick) { Text("Otra carpeta") }
+                TextButton(onClick = { vm.dismissWelcome() }) { Text("Ahora no") }
+            }
+        },
     )
 }
 
@@ -129,6 +149,7 @@ private fun WelcomeDialog(vm: AppViewModel) {
 @Composable
 fun BackupDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val request = rememberBackupAccessRequest(vm)
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
     val pickNew = rememberFolderPicker { uri ->
@@ -143,18 +164,19 @@ fun BackupDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         text = {
             Column {
                 Text("Copia automática", fontWeight = FontWeight.Bold)
-                val folder = vm.backupFolder
-                if (folder == null) {
-                    Text("Desactivada. Elige una carpeta para activarla.", color = Down)
+                if (vm.autoBackupOn) {
+                    Text("Activada en ${AutoBackup.FOLDER_LABEL}", color = Up)
                 } else {
-                    Text("Carpeta: $folder")
-                    if (vm.lastBackup > 0) Text(
-                        "Última copia: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(vm.lastBackup)),
-                        color = Muted, style = MaterialTheme.typography.bodySmall,
-                    )
+                    Text("Desactivada", color = Down)
+                    TextButton(onClick = request) { Text("Activar (dar permiso de archivos)") }
                 }
-                TextButton(onClick = pickNew) { Text(if (folder == null) "Elegir carpeta" else "Cambiar carpeta") }
-                TextButton(onClick = pickRestore) { Text("Cargar una copia (sustituye lo actual)") }
+                vm.backupFolder?.let { Text("También en: $it", color = Muted, style = MaterialTheme.typography.bodySmall) }
+                if (vm.lastBackup > 0) Text(
+                    "Última copia: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(vm.lastBackup)),
+                    color = Muted, style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(onClick = pickNew) { Text(if (vm.backupFolder == null) "Copiar también en otra carpeta" else "Cambiar la otra carpeta") }
+                TextButton(onClick = pickRestore) { Text("Cargar una copia de una carpeta (sustituye lo actual)") }
                 Pad(8)
                 Text("Versión", fontWeight = FontWeight.Bold)
                 Text("Build ${Updater.currentBuild} · ${BuildConfig.VERSION_NAME}", color = Muted)

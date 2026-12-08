@@ -100,8 +100,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) { load() }
             apply(loaded)
-            // Primera vez (o reinstalación): ofrecer recuperar la copia automática
-            if (loaded.isEmpty() && backupUri == null && !prefs.getBoolean("welcomed", false)) showWelcome = true
+            // App vacía (primera vez o reinstalación): cargar sola la copia de Documentos/TCGScanner
+            val restored = loaded.isEmpty() && tryAutoRestore()
+            if (!restored && !autoBackupOn && !prefs.getBoolean("welcomed", false)) showWelcome = true
+            if (autoBackupOn && !loaded.isEmpty() && !AutoBackup.exists()) save()
             update = Updater.check()
         }
         prefetchCatalog(game)
@@ -158,6 +160,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ Copia de seguridad automática
 
+    /** Mensaje corto para mostrar al usuario (lo enseña la pantalla principal y se borra). */
+    var message by mutableStateOf<String?>(null)
+
+    /** Copia automática en Documentos/TCGScanner activa (hay permiso de archivos). */
+    var autoBackupOn by mutableStateOf(AutoBackup.hasAccess(app))
+        private set
+
+    /** Carga la copia de Documentos/TCGScanner si la app está vacía. */
+    private suspend fun tryAutoRestore(): Boolean {
+        if (!AutoBackup.hasAccess(getApplication<Application>())) return false
+        val data = withContext(Dispatchers.IO) {
+            AutoBackup.read()?.let { runCatching { parseData(JSONObject(it)) }.getOrNull() }
+        } ?: return false
+        if (data.isEmpty()) return false
+        apply(data)
+        save()
+        message = "Copia cargada: ${data.collection.sumOf { it.quantity }} cartas, ${data.decks.size} mazos"
+        return true
+    }
+
+    /** Al volver a la app (p. ej. de dar el permiso), activar la copia y cargarla si hace falta. */
+    fun onResume() {
+        val had = autoBackupOn
+        autoBackupOn = AutoBackup.hasAccess(getApplication<Application>())
+        if (autoBackupOn && !had) {
+            showWelcome = false
+            prefs.edit().putBoolean("welcomed", true).apply()
+            viewModelScope.launch {
+                if (collection.isEmpty() && decks.isEmpty()) {
+                    if (!tryAutoRestore()) { save(); message = "Copia automática activada en ${AutoBackup.FOLDER_LABEL}" }
+                } else {
+                    save(); message = "Copia automática activada en ${AutoBackup.FOLDER_LABEL}"
+                }
+            }
+        }
+    }
+
     var showWelcome by mutableStateOf(false)
     private var backupUri: Uri? = prefs.getString("backupUri", null)?.let { Uri.parse(it) }
     var backupFolder by mutableStateOf(backupUri?.let { folderLabel(it) })
@@ -213,6 +252,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun writeBackup(json: String) {
+        if (AutoBackup.hasAccess(getApplication<Application>()) && AutoBackup.write(json)) {
+            val now = System.currentTimeMillis()
+            prefs.edit().putLong("lastBackup", now).apply()
+            viewModelScope.launch { lastBackup = now }
+        }
         if (backupUri == null) return
         runCatching {
             val f = backupFile(true) ?: return

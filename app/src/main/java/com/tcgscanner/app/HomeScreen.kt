@@ -72,7 +72,7 @@ fun HomeScreen(vm: AppViewModel) {
                 }
                 IconButton(onClick = { settings = true }) { Icon(Icons.Default.Settings, "Copia y actualizaciones") }
             }
-            if (vm.backupFolder == null) {
+            if (!vm.autoBackupOn && vm.backupFolder == null) {
                 Text(
                     "Copia automática desactivada · toca el engranaje",
                     color = Down, style = MaterialTheme.typography.bodySmall,
