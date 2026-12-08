@@ -64,7 +64,7 @@ fun HomeScreen(vm: AppViewModel) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "TCG Scanner", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                    "TCG Lens", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
                 if (vm.update != null) {

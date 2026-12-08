@@ -104,6 +104,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val restored = loaded.isEmpty() && tryAutoRestore()
             if (!restored && !autoBackupOn && !prefs.getBoolean("welcomed", false)) showWelcome = true
             if (autoBackupOn && !loaded.isEmpty() && !AutoBackup.exists()) save()
+            ready = true
+            // Primera vez que se abre esta build tras actualizar: enseñar las novedades
+            val seen = prefs.getInt("lastSeenBuild", 0)
+            prefs.edit().putInt("lastSeenBuild", Updater.currentBuild).apply()
+            if (seen in 1 until Updater.currentBuild) whatsNew = Updater.changesSince(seen).ifEmpty { null }
             update = Updater.check()
         }
         prefetchCatalog(game)
@@ -146,6 +151,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ------------------------------------------------------------ Actualizaciones
+
+    /** Datos cargados (para quitar la pantalla de carga). */
+    var ready by mutableStateOf(false)
+        private set
+
+    /** Novedades de la versión recién instalada (se enseñan una vez). */
+    var whatsNew by mutableStateOf<List<Pair<Int, List<String>>>?>(null)
 
     var update by mutableStateOf<Updater.Update?>(null)
     var updateDismissed by mutableStateOf(false)

@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # historial y etiquetas para la lista de novedades
 
       - uses: actions/setup-java@v4
         with:
@@ -33,20 +35,31 @@ jobs:
           gradle assembleRelease --no-daemon --stacktrace
 
       - name: Renombrar APK
-        run: cp app/build/outputs/apk/release/app-release.apk TCGScanner.apk
+        run: cp app/build/outputs/apk/release/app-release.apk TCGLens.apk
+
+      - name: Novedades (mensajes de los cambios desde la última build)
+        run: |
+          PREV=$(git tag --list 'build-*' --sort=-v:refname | head -1)
+          if [ -n "$PREV" ]; then RANGE="$PREV..HEAD"; else RANGE="HEAD~10..HEAD"; fi
+          {
+            echo "Novedades de la build ${{ github.run_number }}:"
+            echo
+            git log $RANGE --no-merges --pretty='- %s'
+            echo
+            echo "Descarga TCGLens.apk e instálalo en tu Android (o actualiza desde la propia app)."
+          } > notes.md
+          cat notes.md
 
       - uses: actions/upload-artifact@v4
         with:
-          name: TCGScanner-apk
-          path: TCGScanner.apk
+          name: TCGLens-apk
+          path: TCGLens.apk
 
       - name: Publicar en Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: TCG Scanner (build ${{ github.run_number }})
-          body: |
-            Descarga TCGScanner.apk e instálalo en tu Android.
-            Commit: ${{ github.event.head_commit.message }}
-          files: TCGScanner.apk
+          name: TCG Lens (build ${{ github.run_number }})
+          body_path: notes.md
+          files: TCGLens.apk
           make_latest: true

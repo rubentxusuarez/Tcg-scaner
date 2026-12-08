@@ -15,40 +15,54 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Actualizaciones desde las Releases de GitHub del repositorio (tiene que ser público).
- * Cada compilación se publica como "build-N" con TCGScanner.apk adjunto.
+ * Cada compilación se publica como "build-N" con TCGLens.apk adjunto.
  */
 object Updater {
 
-    data class Update(val build: Int, val url: String, val notes: String, val sizeMb: Double)
+    /** [changes]: novedades de cada build entre la instalada y la nueva (la más nueva primero). */
+    data class Update(val build: Int, val url: String, val changes: List<Pair<Int, List<String>>>, val sizeMb: Double)
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
 
     val currentBuild: Int get() = BuildConfig.VERSION_CODE
 
+    private fun get(url: String): String? = client.newCall(
+        Request.Builder().url(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "TCGLens")
+            .build()
+    ).execute().use { if (it.isSuccessful) it.body?.string() else null }
+
+    private fun buildOf(o: JSONObject) = o.optString("tag_name").substringAfter("build-").toIntOrNull()
+
+    /** Líneas "- ..." de las notas de una release. */
+    private fun notesOf(o: JSONObject) = o.optString("body").lines()
+        .map { it.trim() }.filter { it.startsWith("- ") }.map { it.removePrefix("- ").trim() }
+
+    /** Novedades de las builds en (desde, hasta], la más nueva primero. */
+    private fun changesBetween(from: Int, to: Int): List<Pair<Int, List<String>>> {
+        val arr = org.json.JSONArray(get("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases?per_page=40") ?: return emptyList())
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val b = buildOf(o) ?: return@mapNotNull null
+            if (b in (from + 1)..to) b to notesOf(o) else null
+        }.filter { it.second.isNotEmpty() }.sortedByDescending { it.first }
+    }
+
     /** Devuelve la actualización disponible, o null si ya está al día (o no se puede comprobar). */
     suspend fun check(): Update? = withContext(Dispatchers.IO) {
         try {
-            val req = Request.Builder()
-                .url("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest")
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "TCGScanner")
-                .build()
-            val body = client.newCall(req).execute().use { if (it.isSuccessful) it.body?.string() else null }
-                ?: return@withContext null
-            val o = JSONObject(body)
-            val build = o.optString("tag_name").substringAfter("build-").toIntOrNull() ?: return@withContext null
+            val o = JSONObject(get("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest") ?: return@withContext null)
+            val build = buildOf(o) ?: return@withContext null
             if (build <= currentBuild) return@withContext null
             val assets = o.optJSONArray("assets") ?: return@withContext null
             for (i in 0 until assets.length()) {
                 val a = assets.getJSONObject(i)
                 if (a.optString("name").endsWith(".apk")) {
-                    return@withContext Update(
-                        build, a.optString("browser_download_url"),
-                        o.optString("body").lines().filter { it.startsWith("Commit:") }.joinToString("\n")
-                            .removePrefix("Commit:").trim(),
-                        a.optLong("size") / 1_048_576.0,
-                    )
+                    val changes = runCatching { changesBetween(currentBuild, build) }.getOrDefault(emptyList())
+                        .ifEmpty { listOf(build to notesOf(o)) }
+                    return@withContext Update(build, a.optString("browser_download_url"), changes, a.optLong("size") / 1_048_576.0)
                 }
             }
             null
@@ -57,13 +71,18 @@ object Updater {
         }
     }
 
+    /** Novedades de las builds instaladas desde [since] hasta la actual (para "Qué hay de nuevo"). */
+    suspend fun changesSince(since: Int): List<Pair<Int, List<String>>> = withContext(Dispatchers.IO) {
+        runCatching { changesBetween(since, currentBuild) }.getOrDefault(emptyList())
+    }
+
     /** Descarga el APK a la caché, informando del progreso (0..1). */
     suspend fun download(context: Context, u: Update, progress: (Float) -> Unit): File? = withContext(Dispatchers.IO) {
         try {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
-            val out = File(dir, "TCGScanner-${u.build}.apk")
-            client.newCall(Request.Builder().url(u.url).header("User-Agent", "TCGScanner").build()).execute().use { r ->
+            val out = File(dir, "TCGLens-${u.build}.apk")
+            client.newCall(Request.Builder().url(u.url).header("User-Agent", "TCGLens").build()).execute().use { r ->
                 if (!r.isSuccessful) return@withContext null
                 val body = r.body ?: return@withContext null
                 val total = body.contentLength().takeIf { it > 0 } ?: (u.sizeMb * 1_048_576).toLong()

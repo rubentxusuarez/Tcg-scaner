@@ -1,22 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Dos cartas superpuestas con un marco de escaneo -->
+<!-- TCG Lens: una carta inclinada y una lupa delante -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#5C6BC0"
-        android:pathData="M38,30 L62,26 Q65,25.5 65.5,28.5 L71,70 Q71.5,73 68.5,73.5 L44.5,77.5 Q41.5,78 41,75 L35.5,33.5 Q35,30.5 38,30 Z" />
-    <path
-        android:fillColor="#FFC107"
-        android:pathData="M44,34 L66,34 Q69,34 69,37 L69,77 Q69,80 66,80 L44,80 Q41,80 41,77 L41,37 Q41,34 44,34 Z" />
-    <path
-        android:fillColor="#1B1F3B"
-        android:pathData="M45,38 L65,38 L65,58 L45,58 Z" />
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="3"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+
+    <!-- Carta trasera -->
+    <group android:rotation="-14" android:pivotX="47" android:pivotY="52">
+        <path android:fillColor="#FF3B4266"
+            android:pathData="M36,31h22a4,4 0,0 1,4 4v34a4,4 0,0 1,-4 4h-22a4,4 0,0 1,-4 -4v-34a4,4 0,0 1,4 -4z" />
+    </group>
+
+    <!-- Carta principal (dorada) -->
+    <group android:rotation="6" android:pivotX="49" android:pivotY="52">
+        <path android:pathData="M38,29h22a4,4 0,0 1,4 4v36a4,4 0,0 1,-4 4h-22a4,4 0,0 1,-4 -4v-36a4,4 0,0 1,4 -4z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear"
+                    android:startX="34" android:startY="29" android:endX="64" android:endY="73"
+                    android:startColor="#FFFFD36B" android:endColor="#FFF29A0E" />
+            </aapt:attr>
+        </path>
+        <!-- Ilustración -->
+        <path android:fillColor="#FF1B1F30"
+            android:pathData="M38.5,33h21a1,1 0,0 1,1 1v17a1,1 0,0 1,-1 1h-21a1,1 0,0 1,-1 -1v-17a1,1 0,0 1,1 -1z" />
+        <!-- Líneas de texto -->
+        <path android:fillColor="#AA1B1F30" android:pathData="M39,56h20v2.4h-20z" />
+        <path android:fillColor="#AA1B1F30" android:pathData="M39,61h15v2.4h-15z" />
+    </group>
+
+    <!-- Cristal de la lupa -->
+    <path android:fillColor="#40FFFFFF"
+        android:pathData="M64,58m-13,0a13,13 0,1 1,26 0a13,13 0,1 1,-26 0" />
+    <!-- Aro -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="4.5"
+        android:pathData="M64,58m-13,0a13,13 0,1 1,26 0a13,13 0,1 1,-26 0" />
+    <!-- Brillo -->
+    <path android:fillColor="#00000000" android:strokeColor="#CCFFFFFF" android:strokeWidth="2.2"
         android:strokeLineCap="round"
-        android:pathData="M30,36 L30,28 L38,28 M70,28 L78,28 L78,36 M78,72 L78,80 L70,80 M38,80 L30,80 L30,72" />
+        android:pathData="M56.5,53.5a9,9 0,0 1,6.5 -4.4" />
+    <!-- Mango -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="6.5"
+        android:strokeLineCap="round" android:pathData="M73.5,67.5L81,75" />
 </vector>

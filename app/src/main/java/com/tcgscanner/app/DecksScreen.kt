@@ -209,7 +209,7 @@ fun DeckScreen(vm: AppViewModel, deckId: String) {
                                 DropdownMenuItem(text = { Text("Compartir archivo (para importar)") }, onClick = {
                                     menu = false
                                     Share.csv(context, deck.name, vm.deckCsv(deck),
-                                        "Mazo «${deck.name}» desde TCG Scanner: ábrelo con la app para importarlo.")
+                                        "Mazo «${deck.name}» desde TCG Lens: ábrelo con la app para importarlo.")
                                 })
                                 DropdownMenuItem(text = { Text("Compartir como texto") }, onClick = {
                                     menu = false

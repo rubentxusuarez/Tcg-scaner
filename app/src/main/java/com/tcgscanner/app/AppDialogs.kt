@@ -7,6 +7,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +42,9 @@ fun rememberFolderPicker(onPicked: (Uri) -> Unit): () -> Unit {
 fun AppDialogs(vm: AppViewModel) {
     val u = vm.update
     val inc = vm.incoming
+    val news = vm.whatsNew
     if (inc != null) IncomingDialog(vm, inc.first, inc.second)
+    else if (news != null) WhatsNewDialog(news) { vm.whatsNew = null }
     else if (u != null && !vm.updateDismissed) UpdateDialog(vm, u)
     else if (vm.showWelcome) WelcomeDialog(vm)
 }
@@ -77,9 +82,10 @@ private fun UpdateDialog(vm: AppViewModel, u: Updater.Update) {
         text = {
             Column {
                 Text("Tienes la build ${Updater.currentBuild}. Hay una nueva: build ${u.build} (${String.format("%.0f", u.sizeMb)} MB).")
-                if (u.notes.isNotBlank()) {
-                    Pad(6)
-                    Text(u.notes, color = Muted, style = MaterialTheme.typography.bodySmall)
+                if (u.changes.isNotEmpty()) {
+                    Pad(8)
+                    Text("Qué cambia", fontWeight = FontWeight.Bold)
+                    ChangeList(u.changes, Modifier.heightIn(max = 260.dp))
                 }
                 Pad(6)
                 Text("Tus cartas se conservan al actualizar.", style = MaterialTheme.typography.bodySmall)
@@ -244,5 +250,40 @@ private fun IncomingDialog(vm: AppViewModel, name: String, text: String) {
             }) { Text("Importar") }
         },
         dismissButton = { TextButton(onClick = { vm.incoming = null }) { Text("Cancelar") } },
+    )
+}
+
+/** Lista de novedades por build, con viñetas. */
+@Composable
+fun ChangeList(changes: List<Pair<Int, List<String>>>, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.lazy.LazyColumn(modifier) {
+        changes.forEach { (build, lines) ->
+            if (changes.size > 1) item {
+                Text("Build $build", color = Amber, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 6.dp))
+            }
+            items(lines.size) { i ->
+                Row(Modifier.padding(vertical = 2.dp)) {
+                    Text("•  ", color = Amber)
+                    Text(lines[i], style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WhatsNewDialog(changes: List<Pair<Int, List<String>>>, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Novedades de TCG Lens") },
+        text = {
+            Column {
+                Text("Versión ${BuildConfig.VERSION_NAME}", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Pad(6)
+                ChangeList(changes, Modifier.heightIn(max = 380.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Entendido") } },
     )
 }

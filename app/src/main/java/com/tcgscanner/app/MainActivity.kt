@@ -3,6 +3,9 @@ package com.tcgscanner.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.viewModels
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,7 +40,16 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             MaterialTheme(colorScheme = AppColors) {
-                App(vm)
+                // Pantalla de carga: como mínimo 1,2 s y hasta que estén los datos cargados
+                var splash by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(savedInstanceState == null) }
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    kotlinx.coroutines.delay(1200)
+                    androidx.compose.runtime.snapshotFlow { vm.ready }.first { it }
+                    splash = false
+                }
+                androidx.compose.animation.Crossfade(targetState = splash, label = "splash") { s ->
+                    if (s) SplashScreen() else App(vm)
+                }
             }
         }
     }
