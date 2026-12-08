@@ -51,11 +51,11 @@ import coil.compose.AsyncImage
 fun HomeScreen(vm: AppViewModel) {
     var settings by remember { mutableStateOf(false) }
     if (settings) BackupDialog(vm) { settings = false }
-    var sets by remember(vm.game) { mutableStateOf(vm.setsCache[vm.game]) }
-    LaunchedEffect(vm.game) {
+    var sets by remember(vm.game, vm.resumeTick) { mutableStateOf(vm.cachedSets(vm.game)) }
+    LaunchedEffect(vm.game, vm.resumeTick) {
         if (sets == null && vm.game.hasSets) {
             val loaded = CardApi.sets(vm.game)
-            if (loaded.isNotEmpty()) vm.setsCache[vm.game] = loaded
+            if (loaded.isNotEmpty()) vm.storeSets(vm.game, loaded)
             sets = loaded
         }
     }

@@ -77,12 +77,12 @@ fun SearchBox(value: String, onChange: (String) -> Unit, placeholder: String, on
 fun SearchScreen(vm: AppViewModel) {
     val st = vm.search
     val scope = rememberCoroutineScope()
-    var sets by remember(vm.game) { mutableStateOf(vm.setsCache[vm.game]) }
+    var sets by remember(vm.game, vm.resumeTick) { mutableStateOf(vm.cachedSets(vm.game)) }
 
-    LaunchedEffect(vm.game, st.tab) {
+    LaunchedEffect(vm.game, st.tab, vm.resumeTick) {
         if (st.tab == 1 && sets == null && vm.game.hasSets) {
             val loaded = CardApi.sets(vm.game)
-            if (loaded.isNotEmpty()) vm.setsCache[vm.game] = loaded
+            if (loaded.isNotEmpty()) vm.storeSets(vm.game, loaded)
             sets = loaded
         }
     }

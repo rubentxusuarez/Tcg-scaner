@@ -38,6 +38,10 @@ object Cardmarket {
 
     private var cacheDir: File? = null
     private val catalogs = ConcurrentHashMap<Game, Catalog>()
+    private val loadedAt = ConcurrentHashMap<Game, Long>()
+    private val MAX_AGE = TimeUnit.HOURS.toMillis(6)
+
+    private fun stale(game: Game) = System.currentTimeMillis() - (loadedAt[game] ?: 0L) > MAX_AGE
     private val locks = ConcurrentHashMap<Game, Any>()
 
     fun init(context: Context) { cacheDir = File(context.filesDir, "cardmarket").apply { mkdirs() } }
@@ -55,19 +59,20 @@ object Cardmarket {
 
     /** Descarga (o lee de la caché) el catálogo del juego. Bloqueante; null si no hay forma de obtenerlo. */
     fun catalog(game: Game): Catalog? {
-        catalogs[game]?.let { return it }
-        val id = gameId(game) ?: return null
+        catalogs[game]?.let { if (!stale(game)) return it }
+        val id = gameId(game) ?: return catalogs[game]
         val lock = locks.getOrPut(game) { Any() }
         synchronized(lock) {
-            catalogs[game]?.let { return it }
-            val products = fetch("productList/products_singles_$id.json", "products_$id.json") ?: return null
+            catalogs[game]?.let { if (!stale(game)) return it }
+            val products = fetch("productList/products_singles_$id.json", "products_$id.json") ?: return catalogs[game]
             val guide = fetch("priceGuide/price_guide_$id.json", "prices_$id.json")
             val cat = try {
                 parse(game, products, guide)
             } catch (e: Exception) {
-                return null
+                return catalogs[game]
             }
             catalogs[game] = cat
+            loadedAt[game] = System.currentTimeMillis()
             return cat
         }
     }
@@ -75,7 +80,7 @@ object Cardmarket {
     private fun fetch(remote: String, local: String): String? {
         val dir = cacheDir ?: return null
         val f = File(dir, local)
-        val fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < TimeUnit.HOURS.toMillis(24)
+        val fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < MAX_AGE
         if (fresh) return runCatching { f.readText() }.getOrNull()
         val body = try {
             client.newCall(

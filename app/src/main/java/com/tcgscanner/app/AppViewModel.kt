@@ -91,7 +91,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /** Ediciones ya descargadas, por juego (caché en memoria). */
-    val setsCache = mutableMapOf<Game, List<SetInfo>>()
+    private val setsCache = mutableMapOf<Game, List<SetInfo>>()
+    private val setsCacheAt = mutableMapOf<Game, Long>()
+
+    /** Colecciones/sets del juego si se cargaron hace menos de 6 h; si no, null para volver a pedirlos. */
+    fun cachedSets(g: Game): List<SetInfo>? =
+        setsCache[g]?.takeIf { System.currentTimeMillis() - (setsCacheAt[g] ?: 0L) < 6 * 3_600_000L }
+
+    fun storeSets(g: Game, list: List<SetInfo>) {
+        setsCache[g] = list; setsCacheAt[g] = System.currentTimeMillis()
+    }
+
+    /** Sube cada vez que se vuelve a la app, para refrescar listas caducadas. */
+    var resumeTick by mutableStateOf(0)
+        private set
     val setCardsCache = mutableMapOf<String, List<Card>>()
     val search = SearchState()
     var collectionTabLists by mutableStateOf(false)
@@ -199,6 +212,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Al volver a la app (p. ej. de dar el permiso), activar la copia y cargarla si hace falta. */
     fun onResume() {
+        resumeTick++
+        prefetchCatalog(game)
+        viewModelScope.launch {
+            val codes = CardApi.mtgSetCodes()   // ediciones nuevas de Magic para el escáner
+            if (codes.isNotEmpty()) Parsers.knownMtgSets = codes
+        }
         val had = autoBackupOn
         autoBackupOn = AutoBackup.hasAccess(getApplication<Application>())
         if (autoBackupOn && !had) {
