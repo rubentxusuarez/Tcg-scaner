@@ -89,6 +89,9 @@ class ScanTracker {
     var pendingCount = 0
     var ignoreKey = ""
     var ignoreUntil = 0L
+    /** Carta recién añadida: no se vuelve a leer hasta que salga de la cámara (o aparezca otra). */
+    var mustLeave = ""
+    var absentFrames = 0
 }
 
 /** Pasa fotogramas de la cámara al OCR de ML Kit, como mucho ~3 por segundo. */
@@ -169,6 +172,7 @@ private fun Scanner(vm: AppViewModel) {
     var status by remember { mutableStateOf<ScanStatus>(ScanStatus.Searching) }
     var torch by remember { mutableStateOf(false) }
     var saveDialog by remember { mutableStateOf(false) }
+    var justAdded by remember { mutableStateOf<String?>(null) }
 
     // Estabilidad: la misma lectura en 2 fotogramas seguidos antes de buscarla
     val tracker = remember { ScanTracker() }
@@ -179,6 +183,17 @@ private fun Scanner(vm: AppViewModel) {
     val paused by rememberUpdatedState(saveDialog)
 
     LaunchedEffect(vm.game) { status = ScanStatus.Searching; tracker.pendingKey = "" }
+
+    /** Tras añadir o descartar: volver a la cámara; esa carta no cuenta hasta que se retire. */
+    fun resumeAfter(q: ScanQuery, added: String?) {
+        tracker.mustLeave = q.key
+        tracker.absentFrames = 0
+        tracker.ignoreKey = ""
+        tracker.pendingKey = ""
+        tracker.pendingCount = 0
+        justAdded = added
+        status = ScanStatus.Searching
+    }
 
     fun resume(ignore: ScanQuery?, ms: Long) {
         if (ignore != null) {
@@ -193,7 +208,19 @@ private fun Scanner(vm: AppViewModel) {
     fun onLines(lines: List<OcrLine>) {
         if (currentStatus !is ScanStatus.Searching || paused) return
         val queries = Parsers.parse(game, lines)
-        val q = queries.firstOrNull() ?: return
+        val found = queries.firstOrNull()
+        if (tracker.mustLeave.isNotEmpty()) {
+            when {
+                found?.key == tracker.mustLeave -> { tracker.absentFrames = 0; return }   // sigue la misma carta
+                found == null -> {
+                    // Dos lecturas seguidas sin esa carta: ya la han quitado
+                    if (++tracker.absentFrames < 2) return
+                    tracker.mustLeave = ""; return
+                }
+                else -> { tracker.mustLeave = ""; justAdded = null }                     // otra carta distinta
+            }
+        }
+        val q = found ?: return
         val now = SystemClock.elapsedRealtime()
         if (q.key == tracker.ignoreKey && now < tracker.ignoreUntil) return
         if (q.key == tracker.pendingKey) tracker.pendingCount++ else {
@@ -215,9 +242,7 @@ private fun Scanner(vm: AppViewModel) {
             } else if (autoAdd) {
                 val lang = detectedLanguage(q) ?: vm.lastLanguage(game)
                 vm.addPending(CollectionEntry(cards.first(), 1, (q as? ScanQuery.ByCode)?.foil == true, 0L, "", null, lang, vm.lastCondition()))
-                status = ScanStatus.Found(q, cards, added = true)
-                delay(1500)
-                if ((status as? ScanStatus.Found)?.query == q) resume(q, 6000)
+                resumeAfter(q, cards.first().name)
             } else {
                 status = ScanStatus.Found(q, cards, added = false)
             }
@@ -307,13 +332,17 @@ private fun Scanner(vm: AppViewModel) {
                             onConfirm = { entry ->
                                 vm.addPending(entry)
                                 vm.rememberScanChoice(entry.card.game, entry.language, entry.condition)
-                                resume(st.query, 5000)
+                                resumeAfter(st.query, (if (entry.quantity > 1) "${entry.quantity}× " else "") + entry.card.name)
                             },
-                            onSkip = { resume(st.query, 5000) },
+                            onSkip = { resumeAfter(st.query, null) },
                             onOpen = { c -> vm.open(Route.CardDetail(c)) },
                         )
                     }
-                    is ScanStatus.Searching -> StatusText(hintFor(vm.game))
+                    is ScanStatus.Searching -> {
+                        val added = justAdded
+                        if (added != null) StatusText("✓ $added añadida. Pon la siguiente carta.")
+                        else StatusText(hintFor(vm.game))
+                    }
                     is ScanStatus.Looking -> Surface(
                         Modifier.fillMaxWidth().padding(8.dp), shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
