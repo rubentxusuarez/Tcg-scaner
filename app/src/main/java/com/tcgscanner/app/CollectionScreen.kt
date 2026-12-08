@@ -624,7 +624,7 @@ private fun ManualAddDialog(vm: AppViewModel, binderId: String, onDismiss: () ->
         text = {
             Column {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(Game.entries) { g ->
+                    items(Game.visible) { g ->
                         FilterChip(g == game, { game = g; results = null }, { Text(g.short) },
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Amber, selectedLabelColor = Color.Black))
                     }

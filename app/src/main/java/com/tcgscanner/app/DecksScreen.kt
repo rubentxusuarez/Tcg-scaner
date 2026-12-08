@@ -137,7 +137,7 @@ private fun NewDeckDialog(initialGame: Game, onDismiss: () -> Unit, onCreate: (S
                 Pad(8)
                 Text("Juego", color = Muted, style = MaterialTheme.typography.bodySmall)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(Game.entries) { g ->
+                    items(Game.visible) { g ->
                         FilterChip(g == game, { game = g; format = formatsFor(g).first() }, { Text(g.short) },
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Amber, selectedLabelColor = Color.Black))
                     }

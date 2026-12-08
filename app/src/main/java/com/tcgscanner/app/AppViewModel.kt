@@ -50,7 +50,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ Ajustes
     var game by mutableStateOf(
-        runCatching { Game.valueOf(prefs.getString("game", Game.MTG.name)!!) }.getOrDefault(Game.MTG)
+        runCatching { Game.valueOf(prefs.getString("game", Game.MTG.name)!!) }.getOrDefault(Game.MTG).takeIf { it in Game.visible } ?: Game.MTG
     )
         private set
 

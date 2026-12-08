@@ -180,7 +180,7 @@ fun GameSelector(selected: Game, onSelect: (Game) -> Unit) {
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(Game.entries) { g ->
+        items(Game.visible) { g ->
             FilterChip(
                 selected = g == selected,
                 onClick = { onSelect(g) },

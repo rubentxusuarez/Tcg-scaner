@@ -13,6 +13,11 @@ enum class Game(val label: String, val short: String) {
     DBFW("Dragon Ball Fusion World", "DB Fusion");
 
     val hasSets get() = this != DBFW
+
+    companion object {
+        /** Juegos visibles en la app. Dragon Ball Fusion World está oculto: para recuperarlo, añade DBFW aquí. */
+        val visible: List<Game> = entries.filter { it != DBFW }
+    }
 }
 
 /** Una fila de precios de una tienda/fuente. */
