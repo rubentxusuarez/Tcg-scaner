@@ -73,7 +73,7 @@ object Parsers {
     private val MTG_RARITY_FIRST = Regex("""(?:^|\s)([CURMSLTP])\s*(\d{3,4})\b""")
     // Edición e idioma separados por • (normal) o ★ (foil); el OCR a veces lee la estrella como * o +
     private val MTG_SET_LANG = Regex(
-        """\b([A-Z0-9]{3,5})\s*([^A-Z0-9\s]{0,2})\s*(EN|ES|FR|DE|IT|PT|JA|JP|KO|RU|ZHS|ZHT|PH)\b"""
+        """\b([A-Z0-9]{3,5})\s*([^A-Z0-9\s]{0,2})\s*(EN|ES|SP|FR|DE|IT|PT|JA|JP|KO|KR|RU|ZHS|ZHT|CS|CT|PH)\b"""
     )
     private val FOIL_MARKS = setOf('★', '☆', '✦', '✧', '*', '+', '✱', '✶', '✪')
     private val MTG_TYPED = Regex("""(?i)^([a-z0-9]{3,5})\s*[ /#-]\s*(\d{1,4}[a-z]?)$""")
@@ -115,7 +115,7 @@ object Parsers {
 
         // El nombre está en la primera línea de la carta (la más alta).
         lines.sortedBy { it.top }
-            .map { it.text.trim() }
+            .map { cleanName(it.text) }   // sin el coste de maná que el OCR pega al final
             .firstOrNull { looksLikeName(it) }
             ?.let { result += ScanQuery.ByName(Game.MTG, it) }
 
@@ -125,12 +125,19 @@ object Parsers {
     /** Palabras que podrían parecer un código de edición delante del idioma. */
     private val NOT_SETS = setOf("THE", "AND", "TM", "WIZARDS", "COAST")
 
+    // En las cartas impresas: SP = español, KR = coreano, CS/CT = chino simplificado/tradicional
     private fun scryfallLang(code: String) = when (code) {
         "JP", "JA" -> "ja"
-        "ZHS" -> "zhs"
-        "ZHT" -> "zht"
+        "SP", "ES" -> "es"
+        "KR", "KO" -> "ko"
+        "ZHS", "CS" -> "zhs"
+        "ZHT", "CT" -> "zht"
         else -> code.lowercase()
     }
+
+    private val TRAILING_MANA = Regex("""(\s+[\dXWUBRGCO@®©(){}①-⑳•*.:;]{1,3})+$""")
+
+    private fun cleanName(raw: String) = raw.trim().replace(TRAILING_MANA, "").trim().trimEnd(',', '.', '-')
 
     private fun looksLikeName(s: String): Boolean {
         if (s.length < 3 || s.length > 40) return false
