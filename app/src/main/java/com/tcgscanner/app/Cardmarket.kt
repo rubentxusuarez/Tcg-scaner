@@ -151,6 +151,8 @@ object Cardmarket {
         if (game == Game.MTG) return cards
         val cat = catalog(game) ?: return cards
         return cards.map { c ->
+            // Cartas sacadas directamente del catálogo de Cardmarket: ya traen su id
+            if (c.key.contains(":cm") && c.cardmarketId != null) return@map c
             runCatching {
                 when (game) {
                     Game.ONE_PIECE, Game.DBFW -> {
@@ -198,5 +200,61 @@ object Cardmarket {
             }
         }
         return out
+    }
+
+    private fun isDon(p: Product) = p.name.trimStart().lowercase(Locale.ROOT).startsWith("don!!")
+
+    /**
+     * Busca en el catálogo de Cardmarket por nombre (One Piece y Dragon Ball no tienen búsqueda por nombre
+     * en sus APIs). "don" + texto busca entre las cartas DON!!. Las cartas no traen edición conocida.
+     */
+    fun searchByName(game: Game, query: String, limit: Int = 80): List<Card> {
+        val cat = catalog(game) ?: return emptyList()
+        val words = query.lowercase(Locale.ROOT).split(Regex("""\s+""")).filter { it.isNotBlank() }
+        if (words.isEmpty()) return emptyList()
+        val donSearch = game == Game.ONE_PIECE && words.first().removeSuffix("!!") == "don"
+        val rest = if (donSearch) words.drop(1) else words
+        val all = cat.byName.values.flatten()
+        val hits = all.filter { p ->
+            val n = p.name.lowercase(Locale.ROOT)
+            (!donSearch || isDon(p)) && rest.all { it in n }
+        }.sortedByDescending { it.id }.take(limit)
+        return hits.map { productCard(game, cat, it) }
+    }
+
+    /** Todas las cartas DON!! de One Piece (las más nuevas primero). */
+    fun donCards(): List<Card> {
+        val cat = catalog(Game.ONE_PIECE) ?: return emptyList()
+        return cat.byName.values.flatten().filter { isDon(it) }.sortedByDescending { it.id }
+            .map { productCard(Game.ONE_PIECE, cat, it) }
+    }
+
+    /** Convierte un producto del catálogo en carta (imagen deducida del código, si lo tiene). */
+    private fun productCard(game: Game, cat: Catalog, p: Product): Card {
+        val code = CODE.find(p.name)?.groupValues?.get(1)
+        // Versiones: mismo nombre en la misma edición, ordenadas por id
+        val group = cat.byName[norm(p.name)].orEmpty()
+            .filter { it.expansion == p.expansion && it.name == p.name }.sortedBy { it.id }
+        val base = p.name.replace(Regex("""\s*\(([A-Z]{1,4}\d{0,2}-[A-Z]?\d{2,3}[A-Z]?)\)"""), "")
+            .replace(Regex("""\s*\[Fusion World]"""), "").trim()
+        val image = when {
+            code == null -> null
+            game == Game.ONE_PIECE -> "https://optcgapi.com/media/static/Card_Images/$code.jpg"
+            game == Game.DBFW -> "https://www.dbs-cardgame.com/fw/images/cards/card/en/$code.webp"
+            else -> null
+        }
+        val prefix = when (game) { Game.ONE_PIECE -> "op"; Game.DBFW -> "dbfw"; Game.LORCANA -> "lor"; Game.RIFTBOUND -> "rb"; Game.MTG -> "mtg" }
+        val card = Card(
+            game = game,
+            key = "$prefix:cm${p.id}",
+            name = base,
+            setName = if (isDon(p)) "DON!!" else "Cardmarket",
+            number = code ?: "",
+            setCode = code?.substringBefore('-') ?: if (isDon(p)) "DON" else "",
+            imageUrl = image,
+            oracleName = base,
+            apiId = "cm${p.id}",
+        )
+        return apply(card, cat, p, group.ifEmpty { listOf(p) })
     }
 }

@@ -27,6 +27,8 @@ sealed class ScanQuery {
     }
 }
 
+const val DON_CODE = "DON!!"
+
 object Parsers {
 
     /** Devuelve las consultas candidatas, de la más fiable a la menos. */
@@ -142,6 +144,9 @@ object Parsers {
     private val OP_CODE = Regex("""\b(OP|ST|EB|PRB)\s?(\d{2})\s?[-–]\s?(\d{3})\b""")
     private val OP_PROMO = Regex("""\bP\s?[-–]\s?(\d{3})\b""")
 
+    // Las cartas DON!! no llevan código: solo "DON!! CARD"
+    private val OP_DON = Regex("""D[O0]N\s*[!I1L|]{0,3}\s*C\s*A\s*R\s*D""")
+
     private fun parseOnePiece(raw: String): ScanQuery? {
         val text = fixLetterO(raw.uppercase())
         OP_CODE.find(text)?.let {
@@ -151,6 +156,7 @@ object Parsers {
         OP_PROMO.find(text)?.let {
             return ScanQuery.ByCode(Game.ONE_PIECE, "P-${it.groupValues[1]}")
         }
+        if (OP_DON.containsMatchIn(text)) return ScanQuery.ByCode(Game.ONE_PIECE, DON_CODE)
         return null
     }
 

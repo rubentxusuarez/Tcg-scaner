@@ -107,19 +107,18 @@ fun SearchScreen(vm: AppViewModel) {
         if (st.tab == 0) {
             val placeholder = when (vm.game) {
                 Game.MTG -> "Nombre o código (MKM 123)"
-                Game.ONE_PIECE -> "Código, p. ej. OP01-001"
+                Game.ONE_PIECE -> "Nombre o código (OP01-001, don zoro)"
                 Game.LORCANA -> "Nombre o set/número (1/1)"
                 Game.RIFTBOUND -> "Nombre o código (OGN-001)"
-                Game.DBFW -> "Código, p. ej. FB01-001"
+                Game.DBFW -> "Nombre o código (FB01-001)"
             }
             SearchBox(st.text, { st.text = it }, placeholder) { run() }
             if (st.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Amber)
             val list = st.results
             when {
                 list == null -> EmptyState(
-                    if (vm.game == Game.ONE_PIECE || vm.game == Game.DBFW)
-                        "Escribe el código de la carta.\nTambién puedes explorar por ediciones."
-                    else "Busca cualquier carta por su nombre."
+                    if (vm.game == Game.ONE_PIECE) "Busca por nombre o código.\nPara las DON!!, escribe «don» y el personaje."
+                    else "Busca cualquier carta por su nombre o código."
                 )
                 list.isEmpty() && !st.loading -> EmptyState("Sin resultados.")
                 else -> CardGrid(list, vm)

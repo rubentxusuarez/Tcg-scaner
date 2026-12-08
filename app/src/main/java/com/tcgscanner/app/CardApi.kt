@@ -87,7 +87,7 @@ object CardApi {
     private fun lookupBlocking(q: ScanQuery): List<Card> = when (q) {
         is ScanQuery.ByCode -> when (q.game) {
             Game.MTG -> mtgByCode(q.set, q.number, q.lang)
-            Game.ONE_PIECE -> onePieceByCode(q.code)
+            Game.ONE_PIECE -> if (q.code == DON_CODE) Cardmarket.donCards() else onePieceByCode(q.code)
             Game.LORCANA -> lorcanaByCode(q.set, q.number)
             Game.RIFTBOUND -> riftboundByCode(q.code)
             Game.DBFW -> dbfwByCode(q.code)
@@ -131,7 +131,7 @@ object CardApi {
             Game.MTG -> mtgPaged(
                 "https://api.scryfall.com/cards/search?q=${enc("!\"$name\"")}&unique=prints&order=released", 3,
             )
-            Game.ONE_PIECE -> onePieceByCode(card.number.ifBlank { card.setCode })
+            Game.ONE_PIECE -> if (card.number.isBlank()) listOf(card) else onePieceByCode(card.number)
             Game.LORCANA -> lorcanaSearch(name).filter { (it.oracleName.ifBlank { it.name }) == name }
             Game.RIFTBOUND -> riftboundList(getJson("https://api.riftcodex.com/cards/name?exact=${enc(name)}&size=50"))
             Game.DBFW -> dbfwByCode(card.number)
@@ -177,8 +177,8 @@ object CardApi {
         Game.MTG -> if (fuzzy) mtgFuzzy(name) else mtgSearch(name)
         Game.LORCANA -> lorcanaSearch(name)
         Game.RIFTBOUND -> riftboundList(getJson("https://api.riftcodex.com/cards/name?fuzzy=${enc(name)}&size=50"))
-        // Para estos juegos se busca por código.
-        Game.ONE_PIECE, Game.DBFW -> emptyList()
+        // Sus APIs solo buscan por código: el nombre se busca en el catálogo de Cardmarket
+        Game.ONE_PIECE, Game.DBFW -> Cardmarket.searchByName(game, name)
     }
 
     // ================================================================ Magic

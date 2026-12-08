@@ -586,7 +586,7 @@ private fun ManualAddDialog(vm: AppViewModel, binderId: String, onDismiss: () ->
                 }
                 OutlinedTextField(
                     text, { text = it }, singleLine = true,
-                    label = { Text(if (game == Game.ONE_PIECE || game == Game.DBFW) "Código (OP01-013)" else "Nombre o código") },
+                    label = { Text(if (game == Game.ONE_PIECE) "Nombre o código (don zoro, OP01-013)" else "Nombre o código") },
                     trailingIcon = { TextButton(onClick = { run() }) { Text("Buscar") } },
                 )
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Amber)

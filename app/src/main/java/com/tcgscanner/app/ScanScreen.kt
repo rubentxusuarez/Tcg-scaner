@@ -351,7 +351,7 @@ private fun detectedLanguage(q: ScanQuery): String? {
 
 private fun hintFor(game: Game) = when (game) {
     Game.MTG -> "Encuadra la carta: se lee el nombre o el código de edición (abajo a la izquierda)"
-    Game.ONE_PIECE -> "Enfoca el código de la carta (p. ej. OP01-001), abajo a la derecha"
+    Game.ONE_PIECE -> "Enfoca el código de la carta (p. ej. OP01-001), abajo a la derecha. Las DON!! se reconocen por «DON!! CARD»"
     Game.LORCANA -> "Enfoca la línea inferior: 12/204 • EN • 3"
     Game.RIFTBOUND -> "Enfoca el código inferior (p. ej. OGN • 001/298)"
     Game.DBFW -> "Enfoca el código de la carta (p. ej. FB01-001)"
@@ -406,6 +406,7 @@ private fun ConfirmPanel(
     var condition by remember(found) { mutableStateOf(vm.lastCondition()) }
     var foil by remember(found) { mutableStateOf((found.query as? ScanQuery.ByCode)?.foil == true) }
     var qty by remember(found) { mutableStateOf(1) }
+    var donFilter by remember(found) { mutableStateOf("") }
 
     LaunchedEffect(found) {
         val all = CardApi.versions(first)
@@ -441,6 +442,31 @@ private fun ConfirmPanel(
             }
 
             Spacer(Modifier.height(6.dp))
+            val isDon = (found.query as? ScanQuery.ByCode)?.code == DON_CODE
+            if (isDon) {
+                // Las DON!! no dicen de quién son: lista con buscador ("zoro", "luffy"...)
+                Text("Carta DON!!: elige cuál es (${versions.size})", style = MaterialTheme.typography.labelMedium, color = Muted)
+                androidx.compose.material3.OutlinedTextField(
+                    donFilter, { donFilter = it }, singleLine = true,
+                    placeholder = { Text("Buscar: zoro, luffy, OP05…") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                val f = donFilter.trim().lowercase()
+                LazyColumn(Modifier.heightIn(max = 170.dp)) {
+                    items(versions.indices.filter { f.isEmpty() || f in versions[it].cmName.lowercase() || f in versions[it].name.lowercase() }) { i ->
+                        val c = versions[i]
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                                .background(if (i == selected) Color(0xFF4A3A14) else Color.Transparent)
+                                .clickable { selected = i }.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(c.cmName.ifBlank { c.name }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(formatPrice(c.price, c.currency), color = Amber, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            } else {
             Text(
                 if (loadingVersions) "Buscando versiones…" else "Versión (${versions.size})",
                 style = MaterialTheme.typography.labelMedium, color = Muted,
@@ -464,6 +490,7 @@ private fun ConfirmPanel(
                         Text(formatPrice(c.price, c.currency), style = MaterialTheme.typography.labelSmall, color = Amber, maxLines = 1)
                     }
                 }
+            }
             }
 
             Spacer(Modifier.height(6.dp))
