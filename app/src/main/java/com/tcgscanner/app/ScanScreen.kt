@@ -43,6 +43,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -689,14 +692,22 @@ fun SaveScanDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave: (Binder) -> 
                     items(options, key = { it.id }) { b ->
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                .background(if (target == b.id) Panel2 else Color.Transparent)
+                                .background(if (target == b.id) Amber.copy(alpha = 0.18f) else Color.Transparent)
+                                .border(
+                                    BorderStroke(if (target == b.id) 2.dp else 0.dp, if (target == b.id) Amber else Color.Transparent),
+                                    RoundedCornerShape(8.dp),
+                                )
                                 .clickable { target = b.id }.padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(binderColor(b.color)))
                             Spacer(Modifier.width(8.dp))
-                            Text(b.name, Modifier.weight(1f))
+                            Text(b.name, Modifier.weight(1f), fontWeight = if (target == b.id) FontWeight.Bold else FontWeight.Normal)
                             Text("${vm.collection.filter { it.binderId == b.id }.sumOf { it.quantity }}", color = Muted)
+                            if (target == b.id) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(Icons.Filled.CheckCircle, "Seleccionada", tint = Amber, modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
                 }
