@@ -585,7 +585,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * CSV en formato Cardmarket:
      * cardmarketId,quantity,name,set,setCode,cn,condition,language,isSigned,price,comment,buyPrice
-     * price y buyPrice van en céntimos. [binderId] = null exporta todas las colecciones (no las listas).
+     * [binderId] = null exporta todas las colecciones (no las listas).
      */
     fun exportCsv(out: OutputStream, binderId: String? = null) {
         val rows = if (binderId == null) owned else collection.filter { it.binderId == binderId }
@@ -594,8 +594,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun csvFor(rows: List<CollectionEntry>): String {
         val sb = StringBuilder("cardmarketId,quantity,name,set,setCode,cn,condition,language,isSigned,price,comment,buyPrice\n")
-        // Precios en céntimos (entero, sin separador decimal): 3,01 € → 301
-        fun num(d: Double?) = d?.let { Math.round(it * 100).toString() } ?: ""
+        fun num(d: Double?) = d?.let { String.format(Locale.US, "%.2f", it) } ?: ""
         for (e in rows) {
             val c = e.card
             sb.append(listOf(
