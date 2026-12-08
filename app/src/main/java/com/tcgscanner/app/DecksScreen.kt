@@ -206,7 +206,12 @@ fun DeckScreen(vm: AppViewModel, deckId: String) {
                                     cm.setPrimaryClip(ClipData.newPlainText(deck.name, vm.deckAsText(deck)))
                                     Toast.makeText(context, "Lista copiada", Toast.LENGTH_SHORT).show()
                                 })
-                                DropdownMenuItem(text = { Text("Compartir") }, onClick = {
+                                DropdownMenuItem(text = { Text("Compartir archivo (para importar)") }, onClick = {
+                                    menu = false
+                                    Share.csv(context, deck.name, vm.deckCsv(deck),
+                                        "Mazo «${deck.name}» desde TCG Scanner: ábrelo con la app para importarlo.")
+                                })
+                                DropdownMenuItem(text = { Text("Compartir como texto") }, onClick = {
                                     menu = false
                                     val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                                         .putExtra(Intent.EXTRA_SUBJECT, deck.name)

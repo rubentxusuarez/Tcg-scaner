@@ -38,7 +38,9 @@ fun rememberFolderPicker(onPicked: (Uri) -> Unit): () -> Unit {
 @Composable
 fun AppDialogs(vm: AppViewModel) {
     val u = vm.update
-    if (u != null && !vm.updateDismissed) UpdateDialog(vm, u)
+    val inc = vm.incoming
+    if (inc != null) IncomingDialog(vm, inc.first, inc.second)
+    else if (u != null && !vm.updateDismissed) UpdateDialog(vm, u)
     else if (vm.showWelcome) WelcomeDialog(vm)
 }
 
@@ -191,5 +193,56 @@ fun BackupDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+/** Importar un CSV recibido (WhatsApp, correo...) en una colección, lista o mazo. */
+@Composable
+private fun IncomingDialog(vm: AppViewModel, name: String, text: String) {
+    val rows = remember(text) { CsvImport.parse(text) }
+    var kind by remember { mutableStateOf(0) }           // 0 colección, 1 lista, 2 mazo
+    var target by remember { mutableStateOf("__new") }
+    var newName by remember { mutableStateOf(name) }
+
+    AlertDialog(
+        onDismissRequest = { vm.incoming = null },
+        title = { Text("Importar «$name»") },
+        text = {
+            Column {
+                Text("${rows.size} cartas distintas · ${rows.sumOf { it.quantity }} copias")
+                Pad(6)
+                Text("¿Dónde lo guardas?", color = Muted, style = MaterialTheme.typography.labelMedium)
+                ChipRow(listOf("0" to "Colección", "1" to "Lista", "2" to "Mazo"), kind.toString()) {
+                    kind = it.toInt(); target = "__new"
+                }
+                val options = when (kind) {
+                    0 -> vm.collections.map { it.id to it.name }
+                    1 -> vm.lists.map { it.id to it.name }
+                    else -> vm.decks.map { it.id to it.name }
+                }
+                ChipRow(listOf("__new" to "+ Nueva") + options, target) { target = it }
+                if (target == "__new") {
+                    androidx.compose.material3.OutlinedTextField(
+                        newName, { newName = it }, singleLine = true, label = { Text("Nombre") },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val done: (String) -> Unit = { msg -> vm.message = msg }
+                val nm = newName.trim().ifBlank { name }
+                when (kind) {
+                    2 -> vm.importCsvToDeck(text, target.takeIf { it != "__new" }, nm, null, done)
+                    else -> {
+                        val id = if (target == "__new") vm.addBinder(nm, kind == 1).id else target
+                        vm.importCsv(text, id, done)
+                    }
+                }
+                vm.incoming = null
+                vm.message = "Importando… te aviso al terminar"
+            }) { Text("Importar") }
+        },
+        dismissButton = { TextButton(onClick = { vm.incoming = null }) { Text("Cancelar") } },
     )
 }

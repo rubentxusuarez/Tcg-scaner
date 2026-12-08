@@ -305,6 +305,9 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                             }
                         }
                         TextButton(onClick = { confirmRemove = true }) { Text("Quitar", color = Down) }
+                        IconButton(onClick = {
+                            Share.csv(context, title, vm.csvFor(sel), "Cartas de «$title» desde TCG Scanner: ábrelo con la app para importarlo.")
+                        }) { Icon(androidx.compose.material.icons.Icons.Default.Share, "Compartir") }
                     },
                 )
             } else TopBar(
@@ -314,6 +317,10 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Más") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Compartir (WhatsApp, correo…)") }, onClick = {
+                                menu = false
+                                Share.csv(context, title, vm.csvFor(all), "«$title» desde TCG Scanner: ábrelo con la app para importarlo.")
+                            })
                             DropdownMenuItem(text = { Text("Exportar CSV (Cardmarket)") },
                                 onClick = { menu = false; export(binderId, title) })
                             if (binderId != null) DropdownMenuItem(text = { Text("Importar CSV (Cardmarket)") },

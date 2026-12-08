@@ -272,6 +272,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var importing by mutableStateOf<String?>(null)
         private set
 
+    /** CSV recibido de otra app: (nombre del archivo, contenido). */
+    var incoming by mutableStateOf<Pair<String, String>?>(null)
+
+    /** CSV de un mazo (formato Cardmarket; en "comment" va Banquillo/Comandante). */
+    fun deckCsv(d: Deck): String = csvFor(d.cards.map {
+        CollectionEntry(it.card, it.quantity, false, 0L, "", null, "English", "NM",
+            comment = if (it.board == Board.MAIN) "" else it.board.label)
+    })
+
+    /** Importa un CSV como mazo (nuevo si [deckId] es null). */
+    fun importCsvToDeck(text: String, deckId: String?, newName: String, format: String?, done: (String) -> Unit) {
+        viewModelScope.launch {
+            val rows = CsvImport.parse(text)
+            var id = deckId
+            var ok = 0
+            val failed = mutableListOf<String>()
+            rows.forEachIndexed { i, r ->
+                importing = "Importando ${i + 1}/${rows.size}…"
+                val card = CsvImport.resolve(r)
+                if (card == null) { failed += r.name.ifBlank { r.cn }; return@forEachIndexed }
+                if (id == null) id = addDeck(newName, card.game, format ?: formatsFor(card.game).first()).id
+                val board = Board.entries.firstOrNull { it.label.equals(r.comment, true) } ?: Board.MAIN
+                addToDeck(id!!, card, r.quantity, board)
+                ok++
+            }
+            importing = null
+            done("$ok cartas importadas" + if (failed.isEmpty()) "" else ". No encontradas (${failed.size}): " + failed.take(5).joinToString(", "))
+        }
+    }
+
     /** Importa un CSV con las columnas de Cardmarket en la colección o lista indicada. */
     fun importCsv(text: String, binderId: String, done: (String) -> Unit) {
         viewModelScope.launch {
