@@ -51,9 +51,16 @@ object CsvImport {
                 language = at(iLang),
                 signed = at(iSigned).lowercase() in setOf("true", "1", "yes", "si", "sí", "x"),
                 comment = at(iComment),
-                buyPrice = at(iBuy).replace(',', '.').toDoubleOrNull(),
+                buyPrice = euros(at(iBuy)),
             )
         }
+    }
+
+    /** Entero sin separador = céntimos (formato de la app); con "." o "," = euros (otras apps). */
+    private fun euros(s: String): Double? {
+        val t = s.trim()
+        if (t.isEmpty()) return null
+        return if (t.all { it.isDigit() }) t.toLong() / 100.0 else t.replace(',', '.').toDoubleOrNull()
     }
 
     private val OP = Regex("""^((OP|ST|EB|PRB)\d{2}-\d{3}|P-\d{3})$""")
