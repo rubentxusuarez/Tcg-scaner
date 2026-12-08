@@ -521,7 +521,7 @@ fun EntryEditDialog(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(versions, key = { it.key }) { v ->
                                 Column(
-                                    Modifier.width(62.dp).clip(RoundedCornerShape(6.dp))
+                                    Modifier.width(110.dp).clip(RoundedCornerShape(6.dp))
                                         .background(if (v.key == card.key) Color(0xFF4A3A14) else Color.Transparent)
                                         .clickable { card = v }.padding(3.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,

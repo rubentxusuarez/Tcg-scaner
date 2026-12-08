@@ -372,7 +372,7 @@ fun AddToCollectionDialog(
                             items(versions.size) { i ->
                                 val c = versions[i]
                                 Column(
-                                    Modifier.width(64.dp).clip(RoundedCornerShape(6.dp))
+                                    Modifier.width(110.dp).clip(RoundedCornerShape(6.dp))
                                         .border(2.dp, if (i == selected) Amber else Color.Transparent, RoundedCornerShape(6.dp))
                                         .clickable { selected = i }.padding(3.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,

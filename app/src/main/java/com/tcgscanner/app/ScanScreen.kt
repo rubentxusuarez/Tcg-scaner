@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -449,7 +450,9 @@ private fun ConfirmPanel(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column(
+            Modifier.heightIn(max = 600.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(12.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(
                     model = card.imageUrl, contentDescription = card.name, contentScale = ContentScale.Fit,
@@ -503,7 +506,7 @@ private fun ConfirmPanel(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(versions) { i, c ->
                     Column(
-                        Modifier.width(70.dp).clip(RoundedCornerShape(6.dp))
+                        Modifier.width(118.dp).clip(RoundedCornerShape(6.dp))
                             .border(2.dp, if (i == selected) Amber else Color.Transparent, RoundedCornerShape(6.dp))
                             .clickable { selected = i }.padding(3.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
