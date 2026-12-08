@@ -15,6 +15,7 @@ sealed class ScanQuery {
         val set: String = "",
         val number: String = "",
         val lang: String = "en",
+        val foil: Boolean = false,   // en Magic, la estrella ★ junto a la edición indica foil
     ) : ScanQuery() {
         override val key get() = "${game.name}:code:$code:$set:$number:$lang"
         override val label get() = code
@@ -66,9 +67,13 @@ object Parsers {
 
     private val MTG_NUMBER_WITH_TOTAL = Regex("""\b(\d{1,4})\s*/\s*(\d{2,4})\s+([CURMSLTP])\b""")
     private val MTG_NUMBER_NO_TOTAL = Regex("""^\s*(\d{3,4})\s+([CURMSLTP])\b""")
+    // Cartas desde 2023: la rareza va delante ("M 0395")
+    private val MTG_RARITY_FIRST = Regex("""(?:^|\s)([CURMSLTP])\s*(\d{3,4})\b""")
+    // Edición e idioma separados por • (normal) o ★ (foil); el OCR a veces lee la estrella como * o +
     private val MTG_SET_LANG = Regex(
-        """\b([A-Z0-9]{3,5})\s*[•·*.\-]?\s*(EN|ES|FR|DE|IT|PT|JA|JP|KO|RU|ZHS|ZHT|PH)\b"""
+        """\b([A-Z0-9]{3,5})\s*([^A-Z0-9\s]{0,2})\s*(EN|ES|FR|DE|IT|PT|JA|JP|KO|RU|ZHS|ZHT|PH)\b"""
     )
+    private val FOIL_MARKS = setOf('★', '☆', '✦', '✧', '*', '+', '✱', '✶', '✪')
     private val MTG_TYPED = Regex("""(?i)^([a-z0-9]{3,5})\s*[ /#-]\s*(\d{1,4}[a-z]?)$""")
 
     private fun parseMtg(lines: List<OcrLine>): List<ScanQuery> {
@@ -77,25 +82,33 @@ object Parsers {
         var number: String? = null
         var setCode: String? = null
         var lang = "en"
+        var foil = false
         for (line in lines) {
-            val t = line.text.uppercase()
+            // El OCR confunde a veces la O con el cero en el número ("M O395")
+            val t = line.text.uppercase().replace(Regex("""\b([CURMSLTP])\s*O(\d{3})\b"""), "$1 0$2")
             if (number == null) {
                 number = MTG_NUMBER_WITH_TOTAL.find(t)?.groupValues?.get(1)
                     ?: MTG_NUMBER_NO_TOTAL.find(t)?.groupValues?.get(1)
+                    ?: MTG_RARITY_FIRST.findAll(t).firstOrNull { m ->
+                        // "© 2024" se lee a veces como "C 2024": no es un número de colección
+                        !(m.groupValues[1] == "C" && (m.groupValues[2].toIntOrNull() ?: 0) in 1993..2040)
+                    }?.groupValues?.get(2)
             }
             if (setCode == null) {
-                MTG_SET_LANG.find(t)?.let { m ->
+                for (m in MTG_SET_LANG.findAll(t)) {
                     val code = m.groupValues[1]
-                    if (code.any { it.isLetter() }) {
+                    if (code.any { it.isLetter() } && code !in NOT_SETS) {
                         setCode = code
-                        lang = scryfallLang(m.groupValues[2])
+                        lang = scryfallLang(m.groupValues[3])
+                        foil = m.groupValues[2].any { it in FOIL_MARKS }
+                        break
                     }
                 }
             }
         }
         if (number != null && setCode != null) {
             val n = number!!.trimStart('0').ifEmpty { "0" }
-            result += ScanQuery.ByCode(Game.MTG, "$setCode $n", setCode!!, n, lang)
+            result += ScanQuery.ByCode(Game.MTG, "$setCode $n", setCode!!, n, lang, foil)
         }
 
         // El nombre está en la primera línea de la carta (la más alta).
@@ -106,6 +119,9 @@ object Parsers {
 
         return result
     }
+
+    /** Palabras que podrían parecer un código de edición delante del idioma. */
+    private val NOT_SETS = setOf("THE", "AND", "TM", "WIZARDS", "COAST")
 
     private fun scryfallLang(code: String) = when (code) {
         "JP", "JA" -> "ja"

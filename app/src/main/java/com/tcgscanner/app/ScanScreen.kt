@@ -214,7 +214,7 @@ private fun Scanner(vm: AppViewModel) {
                 if (status is ScanStatus.NotFound) resume(q, 3000)
             } else if (autoAdd) {
                 val lang = detectedLanguage(q) ?: vm.lastLanguage(game)
-                vm.addPending(CollectionEntry(cards.first(), 1, false, 0L, "", null, lang, vm.lastCondition()))
+                vm.addPending(CollectionEntry(cards.first(), 1, (q as? ScanQuery.ByCode)?.foil == true, 0L, "", null, lang, vm.lastCondition()))
                 status = ScanStatus.Found(q, cards, added = true)
                 delay(1500)
                 if ((status as? ScanStatus.Found)?.query == q) resume(q, 6000)
@@ -404,7 +404,7 @@ private fun ConfirmPanel(
     var selected by remember(found) { mutableStateOf(0) }
     var language by remember(found) { mutableStateOf(detectedLanguage(found.query) ?: vm.lastLanguage(first.game)) }
     var condition by remember(found) { mutableStateOf(vm.lastCondition()) }
-    var foil by remember(found) { mutableStateOf(false) }
+    var foil by remember(found) { mutableStateOf((found.query as? ScanQuery.ByCode)?.foil == true) }
     var qty by remember(found) { mutableStateOf(1) }
 
     LaunchedEffect(found) {
