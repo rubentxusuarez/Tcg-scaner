@@ -17,6 +17,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -174,6 +175,7 @@ private fun Scanner(vm: AppViewModel) {
     var torch by remember { mutableStateOf(false) }
     var saveDialog by remember { mutableStateOf(false) }
     var justAdded by remember { mutableStateOf<String?>(null) }
+    var skipped by remember { mutableStateOf(false) }
 
     // Estabilidad: la misma lectura en 2 fotogramas seguidos antes de buscarla
     val tracker = remember { ScanTracker() }
@@ -193,6 +195,21 @@ private fun Scanner(vm: AppViewModel) {
         tracker.pendingKey = ""
         tracker.pendingCount = 0
         justAdded = added
+        skipped = added == null
+        status = ScanStatus.Searching
+    }
+
+    /** Toque en el centro: volver a leer la carta que sigue delante (p. ej. en un card slider). */
+    fun retry() {
+        if (status is ScanStatus.Found || status is ScanStatus.Looking) return
+        tracker.mustLeave = ""
+        tracker.absentFrames = 0
+        tracker.ignoreKey = ""
+        tracker.ignoreUntil = 0L
+        tracker.pendingKey = ""
+        tracker.pendingCount = 0
+        justAdded = null
+        skipped = false
         status = ScanStatus.Searching
     }
 
@@ -216,9 +233,9 @@ private fun Scanner(vm: AppViewModel) {
                 found == null -> {
                     // Dos lecturas seguidas sin esa carta: ya la han quitado
                     if (++tracker.absentFrames < 2) return
-                    tracker.mustLeave = ""; return
+                    tracker.mustLeave = ""; skipped = false; return
                 }
-                else -> { tracker.mustLeave = ""; justAdded = null }                     // otra carta distinta
+                else -> { tracker.mustLeave = ""; justAdded = null; skipped = false }                     // otra carta distinta
             }
         }
         val q = found ?: return
@@ -304,6 +321,11 @@ private fun Scanner(vm: AppViewModel) {
                     .padding(bottom = 80.dp)
                     .fillMaxWidth(0.72f)
                     .aspectRatio(63f / 88f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { retry() }
                     .border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)), RoundedCornerShape(14.dp))
             )
 
@@ -342,6 +364,7 @@ private fun Scanner(vm: AppViewModel) {
                     is ScanStatus.Searching -> {
                         val added = justAdded
                         if (added != null) StatusText("✓ $added añadida. Pon la siguiente carta.")
+                        else if (skipped) StatusText("Descartada. Toca el centro para volver a leerla o pon otra carta.")
                         else StatusText(hintFor(vm.game))
                     }
                     is ScanStatus.Looking -> Surface(
@@ -354,7 +377,7 @@ private fun Scanner(vm: AppViewModel) {
                             Text("Buscando «${st.query.label}»…")
                         }
                     }
-                    is ScanStatus.NotFound -> StatusText("No se encontró «${st.query.label}». Prueba otra vez.")
+                    is ScanStatus.NotFound -> StatusText("No se encontró «${st.query.label}». Toca el centro para reintentar.")
                 }
                 PendingBar(vm, onSave = { saveDialog = true })
             }
