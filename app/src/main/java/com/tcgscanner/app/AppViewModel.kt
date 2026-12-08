@@ -384,6 +384,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         save()
     }
 
+    /** Quita varias cartas de golpe (por su id de entrada). */
+    fun removeEntries(ids: Set<String>) {
+        collection.removeAll { it.id in ids }
+        save()
+    }
+
+    fun moveEntries(ids: Set<String>, toBinder: String) {
+        collection.filter { it.id in ids }.forEach { move(it, toBinder) }
+    }
+
     fun move(entry: CollectionEntry, toBinder: String) {
         if (entry.binderId == toBinder) return
         collection.removeAll { it.id == entry.id }

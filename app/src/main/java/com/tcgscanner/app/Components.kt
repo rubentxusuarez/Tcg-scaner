@@ -3,6 +3,8 @@ package com.tcgscanner.app
 import android.app.Application
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -207,10 +209,19 @@ fun EmptyState(text: String) {
 }
 
 /** Carta en cuadrícula, con el precio superpuesto como en los gestores de colección. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun CardTile(card: Card, foil: Boolean = false, quantity: Int? = null, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box {
+fun CardTile(
+    card: Card, foil: Boolean = false, quantity: Int? = null,
+    selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+) {
+    Column(
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            if (selected) Modifier.border(3.dp, Amber, RoundedCornerShape(9.dp)).padding(3.dp) else Modifier
+        ) {
             AsyncImage(
                 model = card.imageUrl, contentDescription = card.name,
                 contentScale = ContentScale.Crop,
@@ -239,6 +250,12 @@ fun CardTile(card: Card, foil: Boolean = false, quantity: Int? = null, onClick: 
                     Modifier.align(Alignment.TopEnd).padding(4.dp).clip(RoundedCornerShape(6.dp))
                         .background(Amber).padding(horizontal = 6.dp, vertical = 1.dp),
                 ) { Text("×$quantity", fontSize = 11.sp, color = Color.Black, fontWeight = FontWeight.Bold) }
+            }
+            if (selected) {
+                Box(
+                    Modifier.align(Alignment.TopStart).padding(4.dp).size(24.dp).clip(CircleShape).background(Amber),
+                    contentAlignment = Alignment.Center,
+                ) { Text("✓", color = Color.Black, fontWeight = FontWeight.Bold) }
             }
         }
         Text(

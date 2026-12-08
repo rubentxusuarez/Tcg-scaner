@@ -248,6 +248,13 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<CollectionEntry?>(null) }
     var importResult by remember { mutableStateOf<String?>(null) }
+    // Selección múltiple (se activa dejando pulsada una carta)
+    val selected = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val selecting = selected.isNotEmpty()
+    var confirmRemove by remember { mutableStateOf(false) }
+    var moveMenu by remember { mutableStateOf(false) }
+    fun toggle(e: CollectionEntry) { if (e.id in selected) selected.remove(e.id) else selected.add(e.id) }
+    androidx.activity.compose.BackHandler(enabled = selecting) { selected.clear() }
     val export = rememberCsvExporter(vm)
     val context = LocalContext.current
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -258,14 +265,49 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
         }
     }
 
+    val shownIds = remember { arrayOf(emptyList<String>()) }
     val all = if (binderId == null) vm.owned else vm.entriesOf(binderId)
+    // Si alguna carta seleccionada deja de existir (p. ej. se borró), se quita de la selección
+    androidx.compose.runtime.LaunchedEffect(all) {
+        if (selected.any { id -> all.none { it.id == id } }) selected.removeAll { id -> all.none { it.id == id } }
+    }
     val isList = binderId != null && vm.isList(binderId)
     val title = if (binderId == null) "Todas mis cartas" else vm.binderName(binderId)
     val v = valueOf(all)
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            TopBar(
+            if (selecting) {
+                val sel = all.filter { it.id in selected }
+                TopBar(
+                    "${selected.size} seleccionadas", subtitle = "${sel.sumOf { it.quantity }} copias",
+                    onBack = { selected.clear() },
+                    actions = {
+                        TextButton(onClick = {
+                            val ids = shownIds[0]
+                            if (ids.all { it in selected }) selected.clear() else { selected.clear(); selected.addAll(ids) }
+                        }) { Text("Todas") }
+                        if (selected.size == 1) TextButton(onClick = { editing = sel.firstOrNull(); selected.clear() }) { Text("Editar") }
+                        Box {
+                            TextButton(onClick = { moveMenu = true }) { Text("Mover") }
+                            DropdownMenu(expanded = moveMenu, onDismissRequest = { moveMenu = false }) {
+                                vm.binders.filter { it.id != binderId }.forEach { b ->
+                                    DropdownMenuItem(
+                                        text = { Text((if (b.isList) "Lista: " else "") + b.name) },
+                                        onClick = {
+                                            moveMenu = false
+                                            vm.moveEntries(selected.toSet(), b.id)
+                                            Toast.makeText(context, "Movidas a «${b.name}»", Toast.LENGTH_SHORT).show()
+                                            selected.clear()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        TextButton(onClick = { confirmRemove = true }) { Text("Quitar", color = Down) }
+                    },
+                )
+            } else TopBar(
                 title, subtitle = (if (isList) "Lista · " else "") + "${all.sumOf { it.quantity }} cartas · ${formatPrice(v.now, v.currency)}",
                 onBack = { vm.back() },
                 actions = {
@@ -313,6 +355,7 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                         EntrySort.SET -> l.sortedWith(compareBy({ it.card.setName }, { it.card.number }))
                     }
                 }
+            shownIds[0] = shown.map { it.id }
 
             if (shown.isEmpty()) {
                 EmptyState(
@@ -325,9 +368,11 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(shown, key = { it.id }) { e ->
-                        Box(Modifier.combinedClickable(onClick = { vm.open(Route.CardDetail(e.card, e)) }, onLongClick = { editing = e })) {
-                            CardTile(e.card, e.foil, e.quantity) { vm.open(Route.CardDetail(e.card, e)) }
-                        }
+                        CardTile(
+                            e.card, e.foil, e.quantity,
+                            selected = e.id in selected,
+                            onLongClick = { toggle(e) },
+                        ) { if (selecting) toggle(e) else vm.open(Route.CardDetail(e.card, e)) }
                     }
                 }
             } else {
@@ -335,17 +380,40 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 90.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(shown, key = { it.id }) { e -> EntryRow(vm, e) { editing = e } }
+                    items(shown, key = { it.id }) { e ->
+                        EntryRow(vm, e, selected = e.id in selected, onLongClick = { toggle(e) }) {
+                            if (selecting) toggle(e) else editing = e
+                        }
+                    }
                 }
             }
         }
-        if (binderId != null) FloatingActionButton(
+        if (binderId != null && !selecting) FloatingActionButton(
             onClick = { adding = true }, containerColor = Amber, contentColor = Color.Black,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         ) { Icon(Icons.Default.Add, "Añadir carta") }
     }
 
     if (adding && binderId != null) ManualAddDialog(vm, binderId) { adding = false }
+    if (confirmRemove) {
+        val sel = all.filter { it.id in selected }
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            title = { Text("¿Quitar ${sel.size} cartas?") },
+            text = {
+                Text(
+                    "Se quitarán ${sel.sumOf { it.quantity }} copias de " +
+                        (if (binderId == null) "tu colección." else "«${vm.binderName(binderId)}».")
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.removeEntries(selected.toSet()); selected.clear(); confirmRemove = false
+                }) { Text("Quitar", color = Down) }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancelar") } },
+        )
+    }
     importResult?.let { msg ->
         AlertDialog(
             onDismissRequest = { importResult = null },
@@ -371,11 +439,16 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EntryRow(vm: AppViewModel, e: CollectionEntry, onEdit: () -> Unit) {
+private fun EntryRow(
+    vm: AppViewModel, e: CollectionEntry, selected: Boolean = false,
+    onLongClick: () -> Unit = {}, onEdit: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Panel)
-            .clickable(onClick = onEdit).padding(8.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .background(if (selected) Color(0xFF4A3A14) else Panel)
+            .combinedClickable(onClick = onEdit, onLongClick = onLongClick).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
