@@ -31,6 +31,11 @@ const val DON_CODE = "DON!!"
 
 object Parsers {
 
+    /** Códigos de edición de Magic que existen (se cargan de Scryfall al abrir la app). */
+    @Volatile
+    var knownMtgSets: Set<String> = emptySet()
+
+
     /** Devuelve las consultas candidatas, de la más fiable a la menos. */
     fun parse(game: Game, lines: List<OcrLine>): List<ScanQuery> {
         if (lines.isEmpty()) return emptyList()
@@ -73,7 +78,7 @@ object Parsers {
     private val MTG_RARITY_FIRST = Regex("""(?:^|\s)([CURMSLTP])\s*(\d{3,4})\b""")
     // Edición e idioma separados por • (normal) o ★ (foil); el OCR a veces lee la estrella como * o +
     private val MTG_SET_LANG = Regex(
-        """\b([A-Z0-9]{3,5})\s*([^A-Z0-9\s]{0,2})\s*(EN|ES|SP|FR|DE|IT|PT|JA|JP|KO|KR|RU|ZHS|ZHT|CS|CT|PH)\b"""
+        """(?:^|\s)([A-Z0-9]{3,5})(?:\s*([^A-Z0-9\s]{1,2})\s*|\s+)(EN|ES|SP|FR|DE|IT|PT|JA|JP|KO|KR|RU|ZHS|ZHT|CS|CT|PH)\b"""
     )
     private val FOIL_MARKS = setOf('★', '☆', '✦', '✧', '*', '+', '✱', '✶', '✪')
     private val MTG_TYPED = Regex("""(?i)^([a-z0-9]{3,5})\s*[ /#-]\s*(\d{1,4}[a-z]?)$""")
@@ -96,10 +101,15 @@ object Parsers {
                         !(m.groupValues[1] == "C" && (m.groupValues[2].toIntOrNull() ?: 0) in 1993..2040)
                     }?.groupValues?.get(2)
             }
+        }
+        // Edición e idioma: se buscan de abajo arriba (van en la esquina inferior)
+        for (line in lines.sortedByDescending { it.top }) {
+            val t = line.text.uppercase()
             if (setCode == null) {
                 for (m in MTG_SET_LANG.findAll(t)) {
                     val code = m.groupValues[1]
-                    if (code.any { it.isLetter() } && code !in NOT_SETS) {
+                    val known = knownMtgSets
+                    if (code.any { it.isLetter() } && code !in NOT_SETS && (known.isEmpty() || code in known)) {
                         setCode = code
                         lang = scryfallLang(m.groupValues[3])
                         foil = m.groupValues[2].any { it in FOIL_MARKS }

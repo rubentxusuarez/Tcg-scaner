@@ -197,6 +197,12 @@ object CardApi {
         "duel_deck", "from_the_vault", "premium_deck", "spellbook", "arsenal", "box", "planechase", "archenemy",
     )
 
+    /** Todos los códigos de edición de Magic (para validar lo que lee el escáner). */
+    suspend fun mtgSetCodes(): Set<String> = io(emptySet()) {
+        val o = getJson("https://api.scryfall.com/sets") as? JSONObject ?: return@io emptySet()
+        o.optJSONArray("data").objects().map { it.optString("code").uppercase() }.filter { it.isNotBlank() }.toSet()
+    }
+
     private fun mtgSets(): List<SetInfo> {
         val o = getJson("https://api.scryfall.com/sets") as? JSONObject ?: return emptyList()
         return o.optJSONArray("data").objects()

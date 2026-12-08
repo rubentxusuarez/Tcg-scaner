@@ -112,6 +112,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             update = Updater.check()
         }
         prefetchCatalog(game)
+        // Códigos de edición de Magic, para que el escáner no confunda palabras del texto con ediciones
+        viewModelScope.launch {
+            val codes = CardApi.mtgSetCodes()
+            if (codes.isNotEmpty()) Parsers.knownMtgSets = codes
+        }
     }
 
     /** Todo lo que se guarda (en el móvil y en la copia de seguridad). */
