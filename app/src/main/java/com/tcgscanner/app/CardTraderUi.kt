@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -566,6 +567,13 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, onDismiss: () -> 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // Ajuste solo para esta carta, sobre el precio base (el actual o el de la posición elegida)
+    var base by remember { mutableStateOf(item.priceCents) }
+    var pct by remember { mutableStateOf(false) }
+    var adj by remember { mutableStateOf(0) }          // céntimos o puntos de %
+    fun adjusted(b: Long): Long =
+        maxOf(1L, if (pct) Math.round(b * (100 + adj) / 100.0) else b + adj)
+    fun setBase(b: Long) { base = b; price = centsText(adjusted(b)) }
 
     val lang = CardTrader.languageNameOf(item.language)
     val cond = CardTrader.conditionCodeOf(item.condition)
@@ -628,12 +636,36 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, onDismiss: () -> 
                     offers == null -> Text("Mirando ofertas…", color = Muted, style = MaterialTheme.typography.bodySmall)
                     comparable.isEmpty() -> Text("Sin ofertas de otros vendedores", color = Muted, style = MaterialTheme.typography.bodySmall)
                     else -> {
-                        PositionChips(comparable) { i -> vm.ctSuggest(offers.orEmpty(), lang, cond, i + 1)?.let { c -> price = centsText(c) } }
-                        TextButton(onClick = { vm.ctSuggest(offers.orEmpty(), lang, cond)?.let { c -> price = centsText(c) } }) {
+                        PositionChips(comparable) { i -> vm.ctSuggest(offers.orEmpty(), lang, cond, i + 1)?.let { c -> setBase(c) } }
+                        TextButton(onClick = { vm.ctSuggest(offers.orEmpty(), lang, cond)?.let { c -> setBase(c) } }) {
                             Text("Autoprecio (${vm.ctPosition}.ª posición)")
                         }
                     }
                 }
+                Pad(4)
+                Text("Ajuste solo para esta carta", fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ChipRow(listOf("eur" to "Céntimos", "pct" to "%"), if (pct) "pct" else "eur", compact = true) {
+                        pct = it == "pct"; adj = 0; price = centsText(adjusted(base))
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { adj -= 1; price = centsText(adjusted(base)) }) { Text("−") }
+                    Text(
+                        when {
+                            adj == 0 -> "Sin ajuste"
+                            pct -> (if (adj > 0) "+" else "") + "$adj %"
+                            else -> (if (adj > 0) "+" else "−") + formatPrice(kotlin.math.abs(adj) / 100.0, "EUR")
+                        },
+                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+                        color = if (adj > 0) Up else if (adj < 0) Down else Muted,
+                    )
+                    OutlinedButton(onClick = { adj += 1; price = centsText(adjusted(base)) }) { Text("+") }
+                }
+                Text(
+                    "Base ${euros(base)} → ${euros(adjusted(base))}. La base es el precio actual o el de la posición que toques.",
+                    color = Muted, style = MaterialTheme.typography.labelSmall,
+                )
                 error?.let { Text(it, color = Down) }
                 TextButton(enabled = !busy, onClick = { confirmDelete = true }) { Text("Eliminar de CardTrader", color = Down) }
             }
