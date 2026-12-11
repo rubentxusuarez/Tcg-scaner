@@ -151,6 +151,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun cents(text: String, default: Double) = Math.round((text.replace(',', '.').toDoubleOrNull() ?: default) * 100)
 
     /** Precio (en céntimos) para quedar en la posición elegida, según las ofertas de otros vendedores. */
+    /** Reglas por tramos (como el autopreciador de CardTrader). Si están desactivadas se usa la posición general. */
+    var ctRulesOn by mutableStateOf(prefs.getBoolean("ct_rules_on", false))
+        private set
+    var ctRules by mutableStateOf(
+        runCatching {
+            val arr = org.json.JSONArray(prefs.getString("ct_rules", null) ?: "")
+            (0 until arr.length()).map { CtRule.fromJson(arr.getJSONObject(it)) }
+        }.getOrNull() ?: CtRule.DEFAULTS
+    )
+        private set
+
+    fun saveCtRules(on: Boolean, rules: List<CtRule>) {
+        ctRulesOn = on; ctRules = rules
+        prefs.edit().putBoolean("ct_rules_on", on)
+            .putString("ct_rules", org.json.JSONArray().also { a -> rules.forEach { a.put(it.toJson()) } }.toString()).apply()
+    }
+
+    /** Regla que toca a una carta según su precio actual (null = ninguna: no se cambia). */
+    fun ctRuleFor(currentCents: Long): CtRule? =
+        ctRules.firstOrNull { it.enabled && currentCents in it.fromCents..it.toCents }
+
+    /**
+     * Precio nuevo para una carta ya a la venta, aplicando las reglas por tramos si están activas
+     * (posición del tramo y si puede subir/bajar). null = no se toca.
+     */
+    fun ctAutoPrice(offers: List<CardTrader.Offer>, language: String, condition: String, currentCents: Long): Long? {
+        if (!ctRulesOn) return ctSuggest(offers, language, condition)
+        val rule = ctRuleFor(currentCents) ?: return null
+        val s = ctSuggest(offers, language, condition, rule.position) ?: return null
+        return when {
+            rule.mode == "down" && s > currentCents -> null
+            rule.mode == "up" && s < currentCents -> null
+            else -> s
+        }
+    }
+
     fun ctSuggest(offers: List<CardTrader.Offer>, language: String, condition: String, position: Int = ctPosition): Long? =
         CardTrader.suggest(
             CardTrader.comparable(offers, language, condition, ctUserId, ctZero, ctStrictLang),

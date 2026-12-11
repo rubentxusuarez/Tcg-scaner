@@ -688,3 +688,22 @@ fun Card.withZero(normal: Double?, foil: Double?): Card {
 /** La carta con el precio de Cardmarket (u otro) de nuevo como principal. */
 fun Card.zeroLast(): Card =
     copy(prices = prices.filter { it.source != CardTrader.ZERO } + prices.filter { it.source == CardTrader.ZERO })
+
+/**
+ * Regla de autoprecio por tramo de precio actual, como las de CardTrader.
+ * mode: "both" (sube y baja), "down" (solo bajar), "up" (solo subir).
+ */
+data class CtRule(
+    val fromCents: Long, val toCents: Long, val position: Int, val mode: String = "both", val enabled: Boolean = true,
+) {
+    fun toJson() = JSONObject().put("f", fromCents).put("t", toCents).put("p", position).put("m", mode).put("e", enabled)
+
+    companion object {
+        fun fromJson(o: JSONObject) = CtRule(o.optLong("f"), o.optLong("t"), o.optInt("p", 2), o.optString("m", "both"), o.optBoolean("e", true))
+
+        /** Las mismas que tienes en CardTrader. */
+        val DEFAULTS = listOf(
+            CtRule(2, 1500, 2), CtRule(1501, 2500, 2), CtRule(2501, 70000, 2), CtRule(70001, 9_999_900, 2, "down"),
+        )
+    }
+}

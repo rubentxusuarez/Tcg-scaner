@@ -175,6 +175,8 @@ fun CtAutoPriceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     var under by remember { mutableStateOf(vm.ctUnderText) }
     var zero by remember { mutableStateOf(vm.ctZero) }
     var strict by remember { mutableStateOf(vm.ctStrictLang) }
+    var rulesOn by remember { mutableStateOf(vm.ctRulesOn) }
+    val rules = remember { androidx.compose.runtime.mutableStateListOf<RuleDraft>().apply { addAll(vm.ctRules.map { RuleDraft.of(it) }) } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Ajustes del autoprecio") },
@@ -206,9 +208,34 @@ fun CtAutoPriceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         "Nunca baja del mínimo. Antes de cambiar nada verás siempre la lista con el precio actual y el nuevo.",
                     color = Muted, style = MaterialTheme.typography.bodySmall,
                 )
+                Pad(12)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Reglas por tramos de precio", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Como en CardTrader: cada tramo (según el precio actual) con su posición y si puede subir o bajar. " +
+                                "Si están activas, sustituyen a la posición general; lo que no entre en ningún tramo no se toca.",
+                            color = Muted, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    androidx.compose.material3.Switch(checked = rulesOn, onCheckedChange = { rulesOn = it })
+                }
+                if (rulesOn) {
+                    rules.forEachIndexed { i, r -> RuleEditor(r, onDelete = { rules.removeAt(i) }) }
+                    Row {
+                        TextButton(onClick = { rules.add(RuleDraft("", "", 2, "both", true)) }) { Text("+ Añadir tramo") }
+                        TextButton(onClick = { rules.clear(); rules.addAll(CtRule.DEFAULTS.map { RuleDraft.of(it) }) }) { Text("Restaurar") }
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { vm.saveCtAuto(pos, min, under, zero, strict); onDismiss() }) { Text("Guardar") } },
+        confirmButton = {
+            TextButton(onClick = {
+                vm.saveCtAuto(pos, min, under, zero, strict)
+                vm.saveCtRules(rulesOn, rules.mapNotNull { it.toRule() }.sortedBy { it.fromCents })
+                onDismiss()
+            }) { Text("Guardar") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
@@ -268,6 +295,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
         }) {
             val out = mutableListOf<PricePlan>()
             var noMarket = 0
+            var skipped = 0
             // Por edición: una consulta trae los precios de todas sus cartas
             val byExp = items.groupBy { CardTrader.meta[it.blueprintId]?.expansionId ?: 0L }
             var n = 0
@@ -285,7 +313,8 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                     try {
                         val offers = expOffers?.get(it.blueprintId)?.filter { o -> o.foil == it.foil }
                             ?: CardTrader.offers(vm.ctToken, it.blueprintId, it.foil).also { delay(120) }
-                        val s = vm.ctSuggest(offers, CardTrader.languageNameOf(it.language), CardTrader.conditionCodeOf(it.condition))
+                        if (vm.ctRulesOn && vm.ctRuleFor(it.priceCents) == null) { skipped++; continue }
+                        val s = vm.ctAutoPrice(offers, CardTrader.languageNameOf(it.language), CardTrader.conditionCodeOf(it.condition), it.priceCents)
                         if (s == null) noMarket++ else if (s != it.priceCents) out += PricePlan(it, s)
                     } catch (e: Exception) {
                         noMarket++
@@ -294,7 +323,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                 }
             }
             progress = null
-            plan = out.sortedByDescending { kotlin.math.abs(it.newCents - it.item.priceCents) } to noMarket
+            plan = out.sortedByDescending { kotlin.math.abs(it.newCents - it.item.priceCents) } to (noMarket + skipped)
         }
     }
 
@@ -388,7 +417,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
             Column(Modifier.weight(1f).clickable { vm.showCtAuto = true }) {
                 Text("Autoprecio", fontWeight = FontWeight.Bold)
                 Text(
-                    "${if (vm.ctZero) "Zero" else "Todos"} · ${vm.ctPosition}.ª posición · rebaja ${vm.ctUnderText} € · mín. ${vm.ctMinText} € · toca para cambiar",
+                    "${if (vm.ctZero) "Zero" else "Todos"} · ${if (vm.ctRulesOn) "reglas por tramos" else "${vm.ctPosition}.ª posición"} · rebaja ${vm.ctUnderText} € · mín. ${vm.ctMinText} € · toca para cambiar",
                     color = Muted, style = MaterialTheme.typography.labelSmall,
                 )
             }
@@ -593,10 +622,10 @@ private fun AutoPricePreview(p: List<PricePlan>, noMarket: Int, onDismiss: () ->
             Column {
                 if (p.isEmpty()) {
                     Text("Todas las cartas revisadas ya están en la posición elegida.")
-                    if (noMarket > 0) Text("$noMarket sin ofertas de otros vendedores (no se tocan).", color = Muted)
+                    if (noMarket > 0) Text("$noMarket sin cambios (sin ofertas o fuera de las reglas).", color = Muted)
                 } else {
                     Text(
-                        "↑ suben $up · ↓ bajan $down" + if (noMarket > 0) " · $noMarket sin ofertas (no se tocan)" else "",
+                        "↑ suben $up · ↓ bajan $down" + if (noMarket > 0) " · $noMarket sin cambios (sin ofertas o fuera de reglas)" else "",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     val before = chosen.sumOf { it.item.priceCents * it.item.quantity }
@@ -742,8 +771,16 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, onDismiss: () -> 
                     comparable.isEmpty() -> Text("Sin ofertas de otros vendedores", color = Muted, style = MaterialTheme.typography.bodySmall)
                     else -> {
                         PositionChips(comparable) { i -> vm.ctSuggest(offers.orEmpty(), lang, cond, i + 1)?.let { c -> setBase(c) } }
-                        TextButton(onClick = { vm.ctSuggest(offers.orEmpty(), lang, cond)?.let { c -> setBase(c) } }) {
-                            Text("Autoprecio (${vm.ctPosition}.ª posición)")
+                        val rule = if (vm.ctRulesOn) vm.ctRuleFor(item.priceCents) else null
+                        TextButton(onClick = {
+                            val s = if (vm.ctRulesOn) vm.ctAutoPrice(offers.orEmpty(), lang, cond, item.priceCents)
+                            else vm.ctSuggest(offers.orEmpty(), lang, cond)
+                            if (s != null) setBase(s) else error = "La regla de este tramo no permite cambiar el precio"
+                        }) {
+                            Text(
+                                if (vm.ctRulesOn) rule?.let { "Autoprecio (tramo: ${it.position}.ª, ${modeLabel(it.mode)})" } ?: "Sin regla para este precio"
+                                else "Autoprecio (${vm.ctPosition}.ª posición)"
+                            )
                         }
                     }
                 }
@@ -1000,5 +1037,50 @@ private fun UpRow(vm: AppViewModel, it: UpItem, enabled: Boolean) {
                 }
             }
         }
+    }
+}
+
+
+// ===================================================================== Editor de reglas por tramos
+
+fun modeLabel(m: String) = when (m) { "down" -> "solo bajar"; "up" -> "solo subir"; else -> "sube y baja" }
+
+private class RuleDraft(from: String, to: String, position: Int, mode: String, enabled: Boolean) {
+    var from by mutableStateOf(from)
+    var to by mutableStateOf(to)
+    var position by mutableStateOf(position)
+    var mode by mutableStateOf(mode)
+    var enabled by mutableStateOf(enabled)
+
+    fun toRule(): CtRule? {
+        val f = from.replace(',', '.').toDoubleOrNull() ?: return null
+        val t = to.replace(',', '.').toDoubleOrNull() ?: return null
+        if (t < f) return null
+        return CtRule(Math.round(f * 100), Math.round(t * 100), position, mode, enabled)
+    }
+
+    companion object {
+        fun of(r: CtRule) = RuleDraft(centsText(r.fromCents), centsText(r.toCents), r.position, r.mode, r.enabled)
+    }
+}
+
+@Composable
+private fun RuleEditor(r: RuleDraft, onDelete: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(10.dp)).background(Panel2).padding(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = r.enabled, onCheckedChange = { r.enabled = it })
+            Text(if (r.enabled) "Activa" else "No se aplica", color = if (r.enabled) Up else Muted, modifier = Modifier.weight(1f))
+            TextButton(onClick = onDelete) { Text("Quitar", color = Down) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(r.from, { r.from = it }, singleLine = true, label = { Text("De €") }, modifier = Modifier.weight(1f))
+            OutlinedTextField(r.to, { r.to = it }, singleLine = true, label = { Text("a €") }, modifier = Modifier.weight(1f))
+        }
+        Text("Posición", color = Muted, style = MaterialTheme.typography.labelSmall)
+        ChipRow(listOf("1" to "1.ª", "2" to "2.ª", "3" to "3.ª", "4" to "4.ª"), r.position.toString(), compact = true) { r.position = it.toInt() }
+        Pad(2)
+        ChipRow(listOf("both" to "Sube y baja", "down" to "Solo bajar", "up" to "Solo subir"), r.mode, compact = true) { r.mode = it }
     }
 }
