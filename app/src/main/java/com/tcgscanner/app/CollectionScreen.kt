@@ -137,6 +137,10 @@ fun CollectionScreen(vm: AppViewModel) {
                                 onClick = { menu = false; export(null, "coleccion_completa") })
                             DropdownMenuItem(text = { Text("Exportar todo para CardTrader (CSV)") },
                                 onClick = { menu = false; exportCt(null, "coleccion_completa") })
+                            DropdownMenuItem(text = { Text("CardTrader: conexión y ajustes") },
+                                onClick = { menu = false; vm.showCt = true })
+                            DropdownMenuItem(text = { Text("CardTrader: mi stock") },
+                                onClick = { menu = false; vm.open(Route.CtStock) })
                             DropdownMenuItem(text = { Text("Copia de seguridad y actualizaciones") },
                                 onClick = { menu = false; settings = true })
                         }
