@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import androidx.lifecycle.viewModelScope
 
 /** Valor actual y valor al añadir, en la moneda principal de la lista. */
 private data class Value(val now: Double, val before: Double, val currency: String)
@@ -133,6 +134,19 @@ fun CollectionScreen(vm: AppViewModel) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Más") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Actualizar precios") }, onClick = { menu = false; vm.refreshPrices() })
+                            DropdownMenuItem(
+                                text = { Text(when {
+                                    MtgLocal.busy -> MtgLocal.status.ifBlank { "Descargando…" }
+                                    MtgLocal.ready -> "Base de cartas Magic: ${MtgLocal.count} cartas · actualizar"
+                                    else -> "Descargar base de cartas Magic (escaneo rápido)"
+                                }) },
+                                onClick = {
+                                    menu = false
+                                    if (!MtgLocal.busy) vm.viewModelScope.launch {
+                                        MtgLocal.update(force = true)
+                                        vm.message = MtgLocal.status.ifBlank { "Base de cartas Magic actualizada (${MtgLocal.count} cartas)" }
+                                    }
+                                })
                             DropdownMenuItem(
                                 text = { Text(if (vm.ctPriceRef) "Precios: CardTrader Zero ✓ (pasar a Cardmarket)" else "Precios: Cardmarket ✓ (pasar a CardTrader Zero)") },
                                 onClick = {

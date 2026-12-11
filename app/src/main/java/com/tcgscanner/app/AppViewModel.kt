@@ -363,6 +363,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val codes = CardApi.mtgSetCodes()   // ediciones nuevas de Magic para el escáner
             if (codes.isNotEmpty()) Parsers.knownMtgSets = codes
+            MtgLocal.maybeUpdate(codes)         // base de cartas local: descarga si hay edición nueva
         }
         val had = autoBackupOn
         autoBackupOn = AutoBackup.hasAccess(getApplication<Application>())

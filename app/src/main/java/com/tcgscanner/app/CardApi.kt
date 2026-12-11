@@ -25,6 +25,12 @@ object CardApi {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    /** Para descargas grandes (base de cartas): sin límite de tiempo total. */
+    val downloadClient: OkHttpClient = client.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
+
+    fun httpGet(url: String): String? = get(url)
+    fun mtgCardFrom(o: JSONObject): Card = mtgCard(o)
+
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     /** GET y devuelve el cuerpo, o null si no es 2xx. */
@@ -217,6 +223,7 @@ object CardApi {
     }
 
     private fun mtgByCode(set: String, number: String, lang: String): List<Card> {
+        MtgLocal.byCode(set, number)?.let { return listOf(it) }   // base local: sin internet
         val base = "https://api.scryfall.com/cards/${enc(set.lowercase())}/${enc(number)}"
         val o = (if (lang != "en") getJson("$base/$lang") as? JSONObject else null)
             ?: getJson(base) as? JSONObject
@@ -224,6 +231,7 @@ object CardApi {
     }
 
     private fun mtgFuzzy(name: String): List<Card> {
+        MtgLocal.byName(name)?.let { return listOf(it) }
         val o = getJson("https://api.scryfall.com/cards/named?fuzzy=${enc(name)}") as? JSONObject
         if (o != null && o.optString("object") == "card") return listOf(mtgCard(o))
         // Puede ser una carta en otro idioma: búsqueda por nombre impreso
