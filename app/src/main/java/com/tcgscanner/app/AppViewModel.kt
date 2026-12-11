@@ -575,6 +575,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         binders.add(b); save(); return b
     }
 
+    fun recolorBinder(id: String, color: Int) {
+        val i = binders.indexOfFirst { it.id == id }
+        if (i >= 0) { binders[i] = binders[i].copy(color = color); save() }
+    }
+
     fun renameBinder(id: String, name: String) {
         val i = binders.indexOfFirst { it.id == id }
         if (i >= 0) { binders[i] = binders[i].copy(name = name); save() }

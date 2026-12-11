@@ -1,5 +1,7 @@
 package com.tcgscanner.app
 
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import android.app.Application
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -150,7 +152,36 @@ val AppColors = darkColorScheme(
 val BINDER_COLORS = listOf(
     Color(0xFFFF7043), Color(0xFFEF5350), Color(0xFF26C6DA), Color(0xFF66BB6A),
     Color(0xFFAB47BC), Color(0xFFFFCA28), Color(0xFF5C6BC0), Color(0xFF8D6E63),
+    // más colores para elegir (los índices anteriores no cambian)
+    Color(0xFFEC407A), Color(0xFF29B6F6), Color(0xFF9CCC65), Color(0xFFFFA726),
+    Color(0xFF7E57C2), Color(0xFF26A69A), Color(0xFFBDBDBD), Color(0xFFD4AF37),
 )
+
+/** Selector de color para una colección o lista. */
+@Composable
+fun ColorPickerDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Color") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                BINDER_COLORS.indices.chunked(4).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { i ->
+                            Box(
+                                Modifier.size(48.dp).clip(CircleShape).background(BINDER_COLORS[i])
+                                    .then(if (i == current) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
+                                    .clickable { onPick(i) },
+                                contentAlignment = Alignment.Center,
+                            ) { if (i == current) Text("✓", color = Color.Black, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
 
 fun binderColor(i: Int) = BINDER_COLORS[((i % BINDER_COLORS.size) + BINDER_COLORS.size) % BINDER_COLORS.size]
 

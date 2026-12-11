@@ -192,7 +192,7 @@ fun CollectionScreen(vm: AppViewModel) {
             }
             items(shown, key = { it.id }) { b ->
                 val entries = vm.collection.filter { it.binderId == b.id }
-                BinderRow(b, entries) { vm.open(Route.BinderView(b.id)) }
+                BinderRow(b, entries, onColor = { vm.recolorBinder(b.id, it) }) { vm.open(Route.BinderView(b.id)) }
                 Pad(8)
             }
         }
@@ -218,7 +218,9 @@ private fun BigButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun BinderRow(b: Binder, entries: List<CollectionEntry>, onClick: () -> Unit) {
+private fun BinderRow(b: Binder, entries: List<CollectionEntry>, onColor: (Int) -> Unit = {}, onClick: () -> Unit) {
+    var pickColor by remember { mutableStateOf(false) }
+    if (pickColor) ColorPickerDialog(b.color, onDismiss = { pickColor = false }) { onColor(it); pickColor = false }
     val v = valueOf(entries)
     val art = entries.maxByOrNull { it.unitPrice ?: 0.0 }?.card?.let { it.artUrl ?: it.imageUrl }
     Box(
@@ -230,8 +232,10 @@ private fun BinderRow(b: Binder, entries: List<CollectionEntry>, onClick: () -> 
         }
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent))))
         Row(Modifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(6.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(binderColor(b.color)))
-            Spacer(Modifier.width(12.dp))
+            Box(Modifier.fillMaxHeight().clip(RoundedCornerShape(6.dp)).clickable { pickColor = true }.padding(horizontal = 6.dp)) {
+                Box(Modifier.width(8.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(binderColor(b.color)))
+            }
+            Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
                 Text(b.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -255,6 +259,7 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
     var grid by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
+    var recolor by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var onlyGame by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
@@ -354,6 +359,7 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                                 onClick = { menu = false; onlyGame = !onlyGame })
                             if (binderId != null) {
                                 DropdownMenuItem(text = { Text("Renombrar") }, onClick = { menu = false; rename = true })
+                                DropdownMenuItem(text = { Text("Cambiar color") }, onClick = { menu = false; recolor = true })
                                 if (binderId != Binder.MAIN) {
                                     DropdownMenuItem(text = { Text(if (isList) "Eliminar lista" else "Eliminar colección") },
                                         onClick = { menu = false; confirmDelete = true })
@@ -455,6 +461,11 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
     editing?.let { e ->
         EntryEditDialog(e, showBinder = true, vm = vm, onDismiss = { editing = null }) { new ->
             vm.updateEntry(e, new); editing = null
+        }
+    }
+    if (recolor && binderId != null) {
+        ColorPickerDialog(vm.binders.firstOrNull { it.id == binderId }?.color ?: 0, onDismiss = { recolor = false }) {
+            vm.recolorBinder(binderId, it); recolor = false
         }
     }
     if (rename && binderId != null) NameDialog("Renombrar", vm.binderName(binderId), onDismiss = { rename = false }) {
