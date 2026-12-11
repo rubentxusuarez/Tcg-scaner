@@ -651,7 +651,11 @@ private fun AutoPricePreview(p: List<PricePlan>, noMarket: Int, onDismiss: () ->
             }
         },
         confirmButton = {
-            if (p.isNotEmpty()) TextButton(enabled = chosen.isNotEmpty(), onClick = { onApply(chosen) }) { Text("Aplicar ${chosen.size}") }
+            // Solo se aplican las marcadas de la lista que estás viendo (Todas, Suben, Bajan o Grandes)
+            val toApply = shown.filter { it.item.id !in excluded }
+            if (p.isNotEmpty()) TextButton(enabled = toApply.isNotEmpty(), onClick = { onApply(toApply) }) {
+                Text("Aplicar ${toApply.size}" + when (view) { "up" -> " que suben"; "down" -> " que bajan"; "big" -> " grandes"; else -> "" })
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(if (p.isEmpty()) "Cerrar" else "Cancelar") } },
     )
