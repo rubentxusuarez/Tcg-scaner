@@ -72,6 +72,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
@@ -433,14 +434,29 @@ private fun StatusText(text: String) {
 }
 
 @Composable
-fun ChipRow(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+fun ChipRow(
+    options: List<Pair<String, String>>, selected: String, compact: Boolean = false, onSelect: (String) -> Unit,
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)) {
         items(options.size) { i ->
             val (value, label) = options[i]
-            FilterChip(
-                selected = value == selected, onClick = { onSelect(value) }, label = { Text(label) },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Amber, selectedLabelColor = Color.Black),
-            )
+            if (compact) {
+                // Botón pequeño para dejar sitio a las imágenes de la carta
+                val on = value == selected
+                Box(
+                    Modifier.clip(RoundedCornerShape(14.dp))
+                        .background(if (on) Amber else Panel2)
+                        .clickable { onSelect(value) }
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                ) {
+                    Text(label, fontSize = 12.sp, color = if (on) Color.Black else Color.White, maxLines = 1)
+                }
+            } else {
+                FilterChip(
+                    selected = value == selected, onClick = { onSelect(value) }, label = { Text(label) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Amber, selectedLabelColor = Color.Black),
+                )
+            }
         }
     }
 }
@@ -477,12 +493,12 @@ private fun ConfirmPanel(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
     ) {
         Column(
-            Modifier.heightIn(max = 600.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(12.dp)
+            Modifier.heightIn(max = 680.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(
                     model = card.imageUrl, contentDescription = card.name, contentScale = ContentScale.Fit,
-                    modifier = Modifier.width(64.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp))
+                    modifier = Modifier.width(120.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp))
                         .clickable { onOpen(card) },
                 )
                 Spacer(Modifier.width(12.dp))
@@ -532,7 +548,7 @@ private fun ConfirmPanel(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(versions) { i, c ->
                     Column(
-                        Modifier.width(118.dp).clip(RoundedCornerShape(6.dp))
+                        Modifier.width(150.dp).clip(RoundedCornerShape(6.dp))
                             .border(2.dp, if (i == selected) Amber else Color.Transparent, RoundedCornerShape(6.dp))
                             .clickable { selected = i }.padding(3.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -553,9 +569,9 @@ private fun ConfirmPanel(
 
             Spacer(Modifier.height(6.dp))
             Text("Idioma", style = MaterialTheme.typography.labelMedium, color = Muted)
-            ChipRow(languagesFor(card.game), language) { language = it }
+            ChipRow(languagesFor(card.game), language, compact = true) { language = it }
             Text("Estado", style = MaterialTheme.typography.labelMedium, color = Muted)
-            ChipRow(CONDITIONS.map { it.first to it.first }, condition) { condition = it }
+            ChipRow(CONDITIONS.map { it.first to it.first }, condition, compact = true) { condition = it }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = foil, onCheckedChange = { foil = it })
