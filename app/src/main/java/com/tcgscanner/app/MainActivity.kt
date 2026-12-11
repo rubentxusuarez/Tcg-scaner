@@ -35,6 +35,9 @@ class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Si la app se cierra por un error, se guarda el detalle para enseñarlo al volver a abrirla
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        if (previous !is CrashLog) Thread.setDefaultUncaughtExceptionHandler(CrashLog(filesDir, previous))
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
@@ -132,5 +135,24 @@ fun App(vm: AppViewModel = viewModel()) {
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
             vm.message = null
         }
+    }
+}
+
+
+/** Guarda el último error que cerró la app en last_crash.txt. */
+class CrashLog(private val dir: java.io.File, private val next: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
+    override fun uncaughtException(t: Thread, e: Throwable) {
+        runCatching {
+            val sw = java.io.StringWriter()
+            e.printStackTrace(java.io.PrintWriter(sw))
+            val rt = Runtime.getRuntime()
+            java.io.File(dir, "last_crash.txt").writeText(
+                "TCG Lens build ${BuildConfig.VERSION_CODE} · ${java.util.Date()}\n" +
+                    "Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}\n" +
+                    "Memoria usada ${(rt.totalMemory() - rt.freeMemory()) / 1048576} MB de ${rt.maxMemory() / 1048576} MB\n\n" +
+                    sw.toString().take(12000)
+            )
+        }
+        next?.uncaughtException(t, e)
     }
 }

@@ -264,7 +264,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
             var n = 0
             for ((exp, list) in byExp) {
                 val expOffers = if (exp > 0) {
-                    try { CardTrader.expansionOffers(vm.ctToken, exp) } catch (e: Throwable) {
+                    try { CardTrader.expansionOffers(vm.ctToken, exp, list.map { it.blueprintId }.toSet()) } catch (e: Throwable) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         if (e.message?.contains("Token") == true) break
                         null

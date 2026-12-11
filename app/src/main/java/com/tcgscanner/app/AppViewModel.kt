@@ -204,8 +204,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val search = SearchState()
     var collectionTabLists by mutableStateOf(false)
 
+    /** Detalle del último cierre inesperado (se enseña una vez y se borra). */
+    var lastCrash by mutableStateOf<String?>(null)
+
+    fun clearCrash() { lastCrash = null; runCatching { java.io.File(getApplication<Application>().filesDir, "last_crash.txt").delete() } }
+
     init {
         CardTrader.init(app.filesDir)
+        runCatching { java.io.File(app.filesDir, "last_crash.txt").takeIf { it.exists() }?.readText() }.getOrNull()?.let { lastCrash = it }
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) { load() }
             apply(loaded)

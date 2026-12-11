@@ -45,6 +45,7 @@ fun AppDialogs(vm: AppViewModel) {
     val u = vm.update
     val inc = vm.incoming
     val news = vm.whatsNew
+    vm.lastCrash?.let { CrashDialog(it) { vm.clearCrash() } }
     if (vm.showCt) CtConnectDialog(vm) { vm.showCt = false }
     if (vm.showCtAuto) CtAutoPriceDialog(vm) { vm.showCtAuto = false }
     if (inc != null) IncomingDialog(vm, inc.first, inc.second)
@@ -294,5 +295,32 @@ private fun WhatsNewDialog(changes: List<Pair<Int, List<String>>>, onDismiss: ()
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Entendido") } },
+    )
+}
+
+
+/** Aviso tras un cierre inesperado, con el detalle para poder enviarlo. */
+@Composable
+fun CrashDialog(text: String, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("La app se cerró por un error") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Si quieres que se arregle, comparte este detalle (por ejemplo copiándolo en el chat).", color = Muted)
+                Pad(8)
+                Text(text.take(3000), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                context.startActivity(android.content.Intent.createChooser(send, "Compartir error"))
+                onDismiss()
+            }) { Text("Compartir") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
 }

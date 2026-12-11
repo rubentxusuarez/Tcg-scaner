@@ -11,6 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.File
+import android.util.JsonToken as JT
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -115,27 +116,75 @@ object CardTrader {
         o.optString("name").ifBlank { "CardTrader" }
     }
 
+    /** Tu inventario, leído en streaming (con miles de productos el JSON es muy grande). */
     suspend fun stock(token: String): List<StockItem> = io {
-        val arr = call(token, "GET", "/products/export") as? JSONArray ?: JSONArray()
-        arr.objs().map { o ->
-            val props = o.optJSONObject("properties_hash")
-            var lang = ""
-            var foil = false
-            val cn = props?.optString("collector_number").orEmpty().takeIf { it != "null" }.orEmpty()
-            props?.let { pr ->
-                pr.keys().forEach { k ->
-                    if (k.endsWith("language")) lang = pr.optString(k)
-                    if (k.endsWith("foil")) foil = pr.optBoolean(k, false)
+        val out = ArrayList<StockItem>()
+        stream(token, "/products/export") { jr ->
+            if (jr.peek() != JT.BEGIN_ARRAY) { jr.skipValue(); return@stream }
+            jr.beginArray()
+            while (jr.hasNext()) readStock(jr)?.let { out += it }
+            jr.endArray()
+        }
+        out
+    }
+
+    private fun readStock(jr: android.util.JsonReader): StockItem? {
+        if (jr.peek() != JT.BEGIN_OBJECT) { jr.skipValue(); return null }
+        var id = 0L; var bp = 0L; var name = ""; var qty = 0; var cents = 0L; var cur = "EUR"
+        var cond = ""; var lang = ""; var foil = false; var user = 0L; var game = 0L; var cn = ""
+        jr.beginObject()
+        while (jr.hasNext()) {
+            val k = jr.nextName()
+            val t = jr.peek()
+            when {
+                t == JT.NULL -> jr.skipValue()
+                k == "id" && t == JT.NUMBER -> id = jr.nextLong()
+                k == "blueprint_id" && t == JT.NUMBER -> bp = jr.nextLong()
+                k == "name_en" && t == JT.STRING -> name = jr.nextString()
+                k == "quantity" && t == JT.NUMBER -> qty = jr.nextInt()
+                k == "price_cents" && t == JT.NUMBER -> cents = jr.nextLong()
+                k == "price_currency" && t == JT.STRING -> cur = jr.nextString()
+                k == "user_id" && t == JT.NUMBER -> user = jr.nextLong()
+                k == "game_id" && t == JT.NUMBER -> game = jr.nextLong()
+                k == "properties_hash" && t == JT.BEGIN_OBJECT -> {
+                    jr.beginObject()
+                    while (jr.hasNext()) {
+                        val pk = jr.nextName()
+                        val pt = jr.peek()
+                        when {
+                            pk == "condition" && pt == JT.STRING -> cond = jr.nextString()
+                            pk == "collector_number" && pt == JT.STRING -> cn = jr.nextString()
+                            pk.endsWith("language") && pt == JT.STRING -> lang = jr.nextString()
+                            pk.endsWith("foil") && pt == JT.BOOLEAN -> foil = jr.nextBoolean()
+                            else -> jr.skipValue()
+                        }
+                    }
+                    jr.endObject()
                 }
+                else -> jr.skipValue()
             }
-            StockItem(
-                id = o.optLong("id"), blueprintId = o.optLong("blueprint_id"),
-                name = o.optString("name_en"), quantity = o.optInt("quantity"),
-                priceCents = o.optLong("price_cents"), currency = o.optString("price_currency", "EUR"),
-                condition = props?.optString("condition").orEmpty(), language = lang, foil = foil,
-                userId = o.optLong("user_id"),
-                gameId = o.optLong("game_id"), collector = cn,
-            )
+        }
+        jr.endObject()
+        return StockItem(id, bp, name, qty, cents, cur, cond, lang, foil, user, game, cn)
+    }
+
+    private fun stream(token: String, path: String, read: (android.util.JsonReader) -> Unit) {
+        var attempt = 0
+        while (true) {
+            val req = Request.Builder().url(BASE + path)
+                .header("Authorization", "Bearer $token").header("Accept", "application/json").get().build()
+            val retry = client.newCall(req).execute().use { r ->
+                if ((r.code == 429 || r.code == 503) && attempt < 3) {
+                    attempt++
+                    Thread.sleep(minOf(r.header("Retry-After")?.toLongOrNull() ?: 2L, 10L) * 1000)
+                    return@use true
+                }
+                if (!r.isSuccessful) throw CtError(errorText(r.code, ""))
+                val body = r.body ?: return@use false
+                android.util.JsonReader(body.charStream()).use { read(it) }
+                false
+            }
+            if (!retry) return
         }
     }
 
@@ -270,40 +319,22 @@ object CardTrader {
         arr.objs().map { parseOffer(it) }.filter { it.priceCents > 0 }.sortedBy { it.priceCents }
     }
 
-    /** expansion_id → (cuándo, blueprint_id → ofertas). Una sola consulta trae toda la edición. */
-    private val expOffers = ConcurrentHashMap<Long, Pair<Long, Map<Long, List<Offer>>>>()
-
-    private fun expansionOffersSync(token: String, expansionId: Long): Map<Long, List<Offer>> {
-        expOffers[expansionId]?.let { (at, m) -> if (System.currentTimeMillis() - at < 30 * 60_000L) return m }
-        // La respuesta de una edición entera puede ser enorme: se lee en streaming sin cargarla en memoria
+    /**
+     * Ofertas de una edición en una sola consulta, leída en streaming y guardando solo las cartas de
+     * [wanted] (null = todas, solo para calcular mínimos). Así no se llena la memoria.
+     */
+    private fun expansionOffersSync(token: String, expansionId: Long, wanted: Set<Long>?): Map<Long, List<Offer>> {
         val out = HashMap<Long, List<Offer>>()
-        var attempt = 0
-        while (true) {
-            val req = Request.Builder().url("$BASE/marketplace/products?expansion_id=$expansionId")
-                .header("Authorization", "Bearer $token").header("Accept", "application/json").get().build()
-            val retry = client.newCall(req).execute().use { r ->
-                if ((r.code == 429 || r.code == 503) && attempt < 3) {
-                    attempt++
-                    Thread.sleep(minOf(r.header("Retry-After")?.toLongOrNull() ?: 2L, 10L) * 1000)
-                    return@use true
-                }
-                if (!r.isSuccessful) throw CtError(errorText(r.code, ""))
-                val body = r.body ?: return@use false
-                android.util.JsonReader(body.charStream()).use { jr -> readExpansion(jr, out) }
-                false
-            }
-            if (!retry) break
-        }
-        expOffers[expansionId] = System.currentTimeMillis() to out
+        stream(token, "/marketplace/products?expansion_id=$expansionId") { jr -> readExpansion(jr, out, wanted) }
         return out
     }
 
-    private fun readExpansion(jr: android.util.JsonReader, out: HashMap<Long, List<Offer>>) {
+    private fun readExpansion(jr: android.util.JsonReader, out: HashMap<Long, List<Offer>>, wanted: Set<Long>?) {
         if (jr.peek() != android.util.JsonToken.BEGIN_OBJECT) { jr.skipValue(); return }
         jr.beginObject()
         while (jr.hasNext()) {
             val bp = jr.nextName().toLongOrNull()
-            if (bp == null || jr.peek() != android.util.JsonToken.BEGIN_ARRAY) { jr.skipValue(); continue }
+            if (bp == null || (wanted != null && bp !in wanted) || jr.peek() != android.util.JsonToken.BEGIN_ARRAY) { jr.skipValue(); continue }
             val list = ArrayList<Offer>()
             jr.beginArray()
             while (jr.hasNext()) readOffer(jr)?.let { list += it }
@@ -366,7 +397,8 @@ object CardTrader {
     }
 
     /** Ofertas de todas las cartas de una edición (para el autoprecio masivo). */
-    suspend fun expansionOffers(token: String, expansionId: Long): Map<Long, List<Offer>> = io { expansionOffersSync(token, expansionId) }
+    suspend fun expansionOffers(token: String, expansionId: Long, wanted: Set<Long>): Map<Long, List<Offer>> =
+        io { expansionOffersSync(token, expansionId, wanted) }
 
     /** Filtra las ofertas por idioma y estado (si no queda ninguna, devuelve todas). */
     fun comparable(offers: List<Offer>, language: String, condition: String, myUserId: Long, zeroOnly: Boolean = false): List<Offer> {
@@ -621,7 +653,7 @@ object CardTrader {
 
     private fun zeroMins(token: String, expansionId: Long, myUserId: Long): Map<Long, Pair<Long?, Long?>> {
         zeroCache[expansionId]?.let { (at, m) -> if (System.currentTimeMillis() - at < 6 * 3_600_000L) return m }
-        val out = expansionOffersSync(token, expansionId).mapValues { (_, list) ->
+        val out = expansionOffersSync(token, expansionId, null).mapValues { (_, list) ->
             val z = list.filter { it.zero && (myUserId == 0L || it.sellerId != myUserId) }
             z.filter { !it.foil }.minOfOrNull { it.priceCents } to z.filter { it.foil }.minOfOrNull { it.priceCents }
         }
