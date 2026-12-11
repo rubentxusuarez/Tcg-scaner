@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -164,7 +165,7 @@ class CrashLog(private val dir: java.io.File, private val next: Thread.UncaughtE
 /** Deslizar a izquierda/derecha cambia entre Inicio, Buscar, Colección y Mazos.
  *  No consume eventos: si una lista horizontal ya los usa, se ignora. */
 private fun Modifier.swipeTabs(vm: AppViewModel): Modifier = this.pointerInput(Unit) {
-    androidx.compose.foundation.gestures.awaitEachGesture {
+    awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         var dx = 0f
         var dy = 0f
