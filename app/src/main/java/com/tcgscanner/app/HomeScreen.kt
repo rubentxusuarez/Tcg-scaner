@@ -128,11 +128,15 @@ fun HomeScreen(vm: AppViewModel) {
         item {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { vm.selectTab(Tab.SCAN) }, modifier = Modifier.weight(1f),
+                    onClick = { vm.selectTab(Tab.SCAN) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Color.Black),
-                ) { Text("Escanear") }
-                OutlinedButton(onClick = { vm.selectTab(Tab.SEARCH) }, modifier = Modifier.weight(1f)) { Text("Buscar") }
-                OutlinedButton(onClick = { vm.selectTab(Tab.DECKS) }, modifier = Modifier.weight(1f)) { Text("Mazos") }
+                ) { Text("Escanear", maxLines = 1, softWrap = false) }
+                OutlinedButton(onClick = { vm.selectTab(Tab.SEARCH) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)) {
+                    Text("Buscar", maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(onClick = { vm.selectTab(Tab.DECKS) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)) {
+                    Text("Mazos", maxLines = 1, softWrap = false)
+                }
             }
         }
 
