@@ -229,6 +229,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
     var result by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<CardTrader.StockItem?>(null) }
     var menu by remember { mutableStateOf(false) }
+    var pickExp by remember { mutableStateOf(false) }
 
     fun load() {
         scope.launch {
@@ -256,17 +257,29 @@ fun CardTraderStockScreen(vm: AppViewModel) {
         scope.launch {
             val out = mutableListOf<PricePlan>()
             var noMarket = 0
-            for ((i, it) in items.withIndex()) {
-                progress = "Mirando precios ${i + 1}/${items.size}"
-                try {
-                    val offers = CardTrader.offers(vm.ctToken, it.blueprintId, it.foil)
-                    val s = vm.ctSuggest(offers, CardTrader.languageNameOf(it.language), CardTrader.conditionCodeOf(it.condition))
-                    if (s == null) noMarket++ else if (s != it.priceCents) out += PricePlan(it, s)
-                } catch (e: Exception) {
-                    noMarket++
-                    if (e.message?.contains("Token") == true) break
+            // Por edición: una consulta trae los precios de todas sus cartas
+            val byExp = items.groupBy { CardTrader.meta[it.blueprintId]?.expansionId ?: 0L }
+            var n = 0
+            for ((exp, list) in byExp) {
+                val expOffers = if (exp > 0) {
+                    try { CardTrader.expansionOffers(vm.ctToken, exp) } catch (e: Exception) {
+                        if (e.message?.contains("Token") == true) break
+                        null
+                    }
+                } else null
+                for (it in list) {
+                    n++
+                    progress = "Mirando precios $n/${items.size}"
+                    try {
+                        val offers = expOffers?.get(it.blueprintId)?.filter { o -> o.foil == it.foil }
+                            ?: CardTrader.offers(vm.ctToken, it.blueprintId, it.foil).also { delay(120) }
+                        val s = vm.ctSuggest(offers, CardTrader.languageNameOf(it.language), CardTrader.conditionCodeOf(it.condition))
+                        if (s == null) noMarket++ else if (s != it.priceCents) out += PricePlan(it, s)
+                    } catch (e: Exception) {
+                        noMarket++
+                        if (e.message?.contains("Token") == true) break
+                    }
                 }
-                delay(120)
             }
             progress = null
             plan = out.sortedByDescending { kotlin.math.abs(it.newCents - it.item.priceCents) } to noMarket
@@ -381,13 +394,23 @@ fun CardTraderStockScreen(vm: AppViewModel) {
             }
         }
         if (exps.size > 1) {
-            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                item { Chip("Todas las ediciones", expSel == null) { expSel = null } }
-                items(exps.entries.sortedByDescending { it.value.size }.map { it.key }) { e ->
-                    val name = exps[e]?.firstOrNull()?.let { CardTrader.meta[it.blueprintId]?.expansion }?.ifBlank { null } ?: "Sin edición"
-                    Chip("$name (${exps[e]?.size ?: 0})", expSel == e) { expSel = e }
-                }
+            val expName = { e: Long ->
+                exps[e]?.firstOrNull()?.let { CardTrader.meta[it.blueprintId]?.expansion }?.ifBlank { null } ?: "Sin edición"
             }
+            OutlinedButton(
+                onClick = { pickExp = true },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    "Edición: " + (expSel?.let { "${expName(it)} (${exps[it]?.size ?: 0})" } ?: "todas (${exps.size})"),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                Text(" ▾")
+            }
+            if (pickExp) EditionPicker(
+                exps.keys.map { Triple(it, expName(it), exps[it]?.size ?: 0) }, expSel,
+                onDismiss = { pickExp = false },
+            ) { expSel = it; pickExp = false }
         }
         SearchBox(filter, { filter = it }, "Buscar carta o edición")
         thumbs?.let { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp)) }
@@ -432,6 +455,47 @@ fun CardTraderStockScreen(vm: AppViewModel) {
     plan?.let { (p, noMarket) ->
         AutoPricePreview(p, noMarket, onDismiss = { plan = null }, onApply = { chosen -> plan = null; applyPlan(chosen) })
     }
+}
+
+/** Lista de ediciones con buscador (hay demasiadas para un scroll lateral). */
+@Composable
+private fun EditionPicker(options: List<Triple<Long, String, Int>>, selected: Long?, onDismiss: () -> Unit, onPick: (Long?) -> Unit) {
+    var q by remember { mutableStateOf("") }
+    val f = q.trim().lowercase()
+    val list = options.filter { f.isEmpty() || f in it.second.lowercase() }.sortedBy { it.second.lowercase() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edición") },
+        text = {
+            Column {
+                OutlinedTextField(q, { q = it }, singleLine = true, label = { Text("Buscar edición") }, modifier = Modifier.fillMaxWidth())
+                Pad(4)
+                LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                    item {
+                        Text(
+                            "Todas las ediciones", fontWeight = if (selected == null) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected == null) Amber else Color.Unspecified,
+                            modifier = Modifier.fillMaxWidth().clickable { onPick(null) }.padding(vertical = 10.dp),
+                        )
+                    }
+                    items(list, key = { it.first }) { (id, name, n) ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onPick(id) }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (id == selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (id == selected) Amber else Color.Unspecified,
+                            )
+                            Text("$n", color = Muted)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
 }
 
 @Composable

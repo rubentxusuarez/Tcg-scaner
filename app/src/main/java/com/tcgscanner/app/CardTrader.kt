@@ -44,6 +44,7 @@ object CardTrader {
         val priceCents: Long, val quantity: Int, val condition: String, val language: String,
         val seller: String, val sellerId: Long, val country: String,
         val zero: Boolean = false,   // vende por CardTrader Zero (can_sell_via_hub)
+        val foil: Boolean = false,
     )
 
     data class Prop(val name: String, val values: List<String>)
@@ -241,24 +242,51 @@ object CardTrader {
     // ------------------------------------------------------------------ Mercado y precios
 
     /** Ofertas actuales de la carta, de la más barata a la más cara. */
+    private fun parseOffer(p: JSONObject): Offer {
+        val props = p.optJSONObject("properties_hash")
+        var lang = ""
+        var foil = false
+        props?.let { pr ->
+            pr.keys().forEach { k ->
+                if (k.endsWith("language")) lang = pr.optString(k)
+                if (k.endsWith("foil")) foil = pr.optBoolean(k, false)
+            }
+        }
+        val u = p.optJSONObject("user")
+        return Offer(
+            priceCents = p.optJSONObject("price")?.optLong("cents") ?: 0L,
+            quantity = p.optInt("quantity"), condition = props?.optString("condition").orEmpty(), language = lang,
+            seller = u?.optString("username").orEmpty(), sellerId = u?.optLong("id") ?: 0L,
+            country = u?.optString("country_code").orEmpty(),
+            zero = u?.optBoolean("can_sell_via_hub", false) ?: false,
+            foil = foil,
+        )
+    }
+
     suspend fun offers(token: String, blueprintId: Long, foil: Boolean): List<Offer> = io {
         val o = call(token, "GET", "/marketplace/products?blueprint_id=$blueprintId&foil=$foil") as? JSONObject
             ?: return@io emptyList()
         val arr = o.optJSONArray(blueprintId.toString()) ?: o.keys().asSequence().firstNotNullOfOrNull { o.optJSONArray(it) }
-        arr.objs().map { p ->
-            val props = p.optJSONObject("properties_hash")
-            var lang = ""
-            props?.let { pr -> pr.keys().forEach { k -> if (k.endsWith("language")) lang = pr.optString(k) } }
-            val u = p.optJSONObject("user")
-            Offer(
-                priceCents = p.optJSONObject("price")?.optLong("cents") ?: 0L,
-                quantity = p.optInt("quantity"), condition = props?.optString("condition").orEmpty(), language = lang,
-                seller = u?.optString("username").orEmpty(), sellerId = u?.optLong("id") ?: 0L,
-                country = u?.optString("country_code").orEmpty(),
-                zero = u?.optBoolean("can_sell_via_hub", false) ?: false,
-            )
-        }.filter { it.priceCents > 0 }.sortedBy { it.priceCents }
+        arr.objs().map { parseOffer(it) }.filter { it.priceCents > 0 }.sortedBy { it.priceCents }
     }
+
+    /** expansion_id → (cuándo, blueprint_id → ofertas). Una sola consulta trae toda la edición. */
+    private val expOffers = ConcurrentHashMap<Long, Pair<Long, Map<Long, List<Offer>>>>()
+
+    private fun expansionOffersSync(token: String, expansionId: Long): Map<Long, List<Offer>> {
+        expOffers[expansionId]?.let { (at, m) -> if (System.currentTimeMillis() - at < 30 * 60_000L) return m }
+        val o = call(token, "GET", "/marketplace/products?expansion_id=$expansionId") as? JSONObject ?: JSONObject()
+        val out = HashMap<Long, List<Offer>>()
+        for (k in o.keys()) {
+            val bp = k.toLongOrNull() ?: continue
+            out[bp] = o.optJSONArray(k).objs().map { parseOffer(it) }.filter { it.priceCents > 0 }.sortedBy { it.priceCents }
+        }
+        expOffers[expansionId] = System.currentTimeMillis() to out
+        return out
+    }
+
+    /** Ofertas de todas las cartas de una edición (para el autoprecio masivo). */
+    suspend fun expansionOffers(token: String, expansionId: Long): Map<Long, List<Offer>> = io { expansionOffersSync(token, expansionId) }
 
     /** Filtra las ofertas por idioma y estado (si no queda ninguna, devuelve todas). */
     fun comparable(offers: List<Offer>, language: String, condition: String, myUserId: Long, zeroOnly: Boolean = false): List<Offer> {
@@ -506,24 +534,9 @@ object CardTrader {
 
     private fun zeroMins(token: String, expansionId: Long, myUserId: Long): Map<Long, Pair<Long?, Long?>> {
         zeroCache[expansionId]?.let { (at, m) -> if (System.currentTimeMillis() - at < 6 * 3_600_000L) return m }
-        val o = call(token, "GET", "/marketplace/products?expansion_id=$expansionId") as? JSONObject ?: JSONObject()
-        val out = HashMap<Long, Pair<Long?, Long?>>()
-        for (k in o.keys()) {
-            val bp = k.toLongOrNull() ?: continue
-            var normal: Long? = null
-            var foil: Long? = null
-            for (p in o.optJSONArray(k).objs()) {
-                val u = p.optJSONObject("user")
-                if (u?.optBoolean("can_sell_via_hub", false) != true) continue
-                if (myUserId != 0L && u.optLong("id") == myUserId) continue
-                val cents = p.optJSONObject("price")?.optLong("cents") ?: continue
-                if (cents <= 0) continue
-                val props = p.optJSONObject("properties_hash")
-                var isFoil = false
-                props?.let { pr -> pr.keys().forEach { pk -> if (pk.endsWith("foil")) isFoil = pr.optBoolean(pk, false) } }
-                if (isFoil) foil = minOf(foil ?: cents, cents) else normal = minOf(normal ?: cents, cents)
-            }
-            out[bp] = normal to foil
+        val out = expansionOffersSync(token, expansionId).mapValues { (_, list) ->
+            val z = list.filter { it.zero && (myUserId == 0L || it.sellerId != myUserId) }
+            z.filter { !it.foil }.minOfOrNull { it.priceCents } to z.filter { it.foil }.minOfOrNull { it.priceCents }
         }
         zeroCache[expansionId] = System.currentTimeMillis() to out
         return out
