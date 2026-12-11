@@ -97,10 +97,14 @@ object MtgLocal {
 
     // ------------------------------------------------------------ Descarga
 
-    private fun unmetered(): Boolean = try {
-        val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        !cm.isActiveNetworkMetered
-    } catch (e: Exception) { true }
+    private fun unmetered(): Boolean {
+        return try {
+            val conn = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            conn.isActiveNetworkMetered.not()
+        } catch (e: Exception) {
+            true
+        }
+    }
 
     private fun remoteInfo(): Pair<String, String>? {
         val body = CardApi.httpGet("https://api.scryfall.com/bulk-data") ?: return null
