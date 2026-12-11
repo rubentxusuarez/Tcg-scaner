@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun App(vm: AppViewModel = viewModel()) {
+    Accent.color = tabAccent(vm.tab)
     BackHandler(enabled = vm.stack.isNotEmpty() || vm.tab != Tab.HOME) {
         if (!vm.back()) vm.selectTab(Tab.HOME)
     }
@@ -96,7 +97,7 @@ fun App(vm: AppViewModel = viewModel()) {
                         label = { Text(t.label, maxLines = 1) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Amber, selectedTextColor = Amber,
-                            indicatorColor = Color(0xFF3A2E12),
+                            indicatorColor = Amber.copy(alpha = 0.22f),
                         ),
                     )
                 }

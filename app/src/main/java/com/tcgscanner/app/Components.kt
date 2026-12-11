@@ -1,5 +1,7 @@
 package com.tcgscanner.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import android.app.Application
@@ -128,7 +130,16 @@ fun imageFallbacks(url: String): List<String> {
 
 // ---------------------------------------------------------------- Colores
 
-val Amber = Color(0xFFFFB020)
+/** Color de acento según la pestaña, con los colores de maná de Magic. */
+object Accent { var color by androidx.compose.runtime.mutableStateOf(Color(0xFFF2E6B8)) }
+val Amber: Color get() = Accent.color
+fun tabAccent(t: Tab): Color = when (t) {
+    Tab.HOME -> Color(0xFFF2E6B8)     // blanco
+    Tab.SEARCH -> Color(0xFF4FA3E0)   // azul
+    Tab.COLLECTION -> Color(0xFF4CB963) // verde
+    Tab.DECKS -> Color(0xFFE5533D)    // rojo
+    Tab.SCAN -> Color(0xFFB08FD6)     // negro (violeta claro)
+}
 val Bg = Color(0xFF0E0E10)
 val Panel = Color(0xFF1C1C20)
 val Panel2 = Color(0xFF2A2A30)
