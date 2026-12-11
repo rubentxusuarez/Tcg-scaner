@@ -523,27 +523,18 @@ private fun ConfirmPanel(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
     ) {
-        Column(
-            Modifier.heightIn(max = 680.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(
-                    model = card.imageUrl, contentDescription = card.name, contentScale = ContentScale.Fit,
-                    modifier = Modifier.width(120.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp))
-                        .clickable { onOpen(card) },
+        Column(Modifier.heightIn(max = 700.dp).padding(12.dp)) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            Column(Modifier.fillMaxWidth().clickable { onOpen(card) }) {
+                Text(card.name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOf(card.setName, card.number, card.versionLabel).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(card.name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOf(card.setName, card.number, card.versionLabel).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        formatPrice(if (foil) card.foilPrice ?: card.price else card.price, card.currency),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+                Text(
+                    formatPrice(if (foil) card.foilPrice ?: card.price else card.price, card.currency),
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
 
             Spacer(Modifier.height(6.dp))
@@ -579,7 +570,7 @@ private fun ConfirmPanel(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(versions) { i, c ->
                     Column(
-                        Modifier.width(150.dp).clip(RoundedCornerShape(6.dp))
+                        Modifier.width(190.dp).clip(RoundedCornerShape(6.dp))
                             .border(2.dp, if (i == selected) Amber else Color.Transparent, RoundedCornerShape(6.dp))
                             .clickable { selected = i }.padding(3.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -604,6 +595,7 @@ private fun ConfirmPanel(
             Text("Estado", style = MaterialTheme.typography.labelMedium, color = Muted)
             ChipRow(CONDITIONS.map { it.first to it.first }, condition, compact = true) { condition = it }
 
+        }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = foil, onCheckedChange = { foil = it })
                 Text("Foil")
