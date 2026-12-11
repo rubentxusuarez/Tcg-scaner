@@ -663,18 +663,18 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, onDismiss: () -> 
 @Composable
 private fun PositionChips(offers: List<CardTrader.Offer>, onPick: (Int) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        offers.take(4).forEachIndexed { i, o ->
+        CardTrader.levels(offers).take(4).forEachIndexed { i, (cents, sellers) ->
             Column(
                 Modifier.clip(RoundedCornerShape(10.dp)).background(Panel2).clickable { onPick(i) }
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("${i + 1}.º", color = Muted, fontSize = 10.sp)
-                Text(euros(o.priceCents), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("${i + 1}.º" + if (sellers > 1) " ($sellers)" else "", color = Muted, fontSize = 10.sp)
+                Text(euros(cents), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
-    Text("Toca una posición para ponerte justo por debajo.", color = Muted, style = MaterialTheme.typography.labelSmall)
+    Text("Toca una posición para quedarte en ella (justo por debajo de ese precio).", color = Muted, style = MaterialTheme.typography.labelSmall)
 }
 
 // ===================================================================== Subir cartas

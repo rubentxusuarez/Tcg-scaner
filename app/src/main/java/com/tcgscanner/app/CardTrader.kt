@@ -268,14 +268,24 @@ object CardTrader {
         return byCond.ifEmpty { byLang }
     }
 
+    /** Escalones de precio distintos (varios vendedores al mismo precio cuentan como una sola posición). */
+    fun levels(offers: List<Offer>): List<Pair<Long, Int>> =
+        offers.groupBy { it.priceCents }.toSortedMap().map { (p, l) -> p to l.size }
+
     /**
-     * Precio para quedar en la posición [position] (1 = la más barata): justo por debajo de la oferta que
-     * hay en esa posición. Si hay menos ofertas que la posición pedida, se iguala la más cara.
+     * Precio para quedar en la posición [position] (1 = la más barata), contando posiciones por precio:
+     * con 0,29 · 0,29 · 0,56, la 2.ª posición queda entre 0,29 y 0,56 (justo por debajo de 0,56).
+     * Nunca baja del escalón anterior ni del mínimo. Si hay menos escalones, se iguala el último.
      */
     fun suggest(offers: List<Offer>, position: Int, undercutCents: Long, minCents: Long): Long? {
-        if (offers.isEmpty()) return null
+        val lv = levels(offers).map { it.first }
+        if (lv.isEmpty()) return null
         val pos = position.coerceAtLeast(1)
-        val p = if (offers.size < pos) offers.last().priceCents else offers[pos - 1].priceCents - undercutCents
+        val p = if (lv.size < pos) lv.last()
+        else {
+            val target = lv[pos - 1] - undercutCents
+            if (pos >= 2) maxOf(target, lv[pos - 2]) else target
+        }
         return maxOf(p, minCents)
     }
 
