@@ -262,6 +262,8 @@ fun CardTraderStockScreen(vm: AppViewModel) {
     var thumbs by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
     var plan by remember { mutableStateOf<Pair<List<PricePlan>, Int>?>(null) }
+    var showPlan by remember { mutableStateOf(false) }
+    var planExcluded by remember { mutableStateOf<Set<Long>?>(null) }
     var result by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<CardTrader.StockItem?>(null) }
     var menu by remember { mutableStateOf(false) }
@@ -324,6 +326,8 @@ fun CardTraderStockScreen(vm: AppViewModel) {
             }
             progress = null
             plan = out.sortedByDescending { kotlin.math.abs(it.newCents - it.item.priceCents) } to (noMarket + skipped)
+            planExcluded = null
+            showPlan = true
         }
     }
 
@@ -421,10 +425,15 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                     color = Muted, style = MaterialTheme.typography.labelSmall,
                 )
             }
-            Button(
-                enabled = progress == null && shown.isNotEmpty(), onClick = { result = null; computePlan(shown) },
-                colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Color.Black),
-            ) { Text("Revisar ${shown.size}") }
+            Column(horizontalAlignment = Alignment.End) {
+                Button(
+                    enabled = progress == null && shown.isNotEmpty(), onClick = { result = null; computePlan(shown) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Color.Black),
+                ) { Text("Revisar ${shown.size}") }
+                plan?.let { (l, _) ->
+                    TextButton(enabled = progress == null, onClick = { showPlan = true }) { Text("Ver última revisión (${l.size})") }
+                }
+            }
         }
 
         // ---------------- juegos y ediciones
@@ -495,8 +504,18 @@ fun CardTraderStockScreen(vm: AppViewModel) {
 
     editing?.let { s -> CtItemDialog(vm, s) { editing = null } }
 
-    plan?.let { (p, noMarket) ->
-        AutoPricePreview(p, noMarket, onDismiss = { plan = null }, onApply = { chosen -> plan = null; applyPlan(chosen) })
+    plan?.takeIf { showPlan }?.let { (p, noMarket) ->
+        AutoPricePreview(
+            vm, p, noMarket, planExcluded,
+            onDismiss = { ex -> planExcluded = ex; showPlan = false },
+            onApply = { chosen ->
+                // lo aplicado sale de la revisión guardada; lo demás sigue disponible
+                val ids = chosen.map { it.item.id }.toSet()
+                plan = plan?.let { (l, n) -> l.filter { it.item.id !in ids } to n }?.takeIf { it.first.isNotEmpty() }
+                showPlan = false
+                applyPlan(chosen)
+            },
+        )
     }
 }
 
@@ -601,9 +620,21 @@ private fun StockRow(s: CardTrader.StockItem, modifier: Modifier) {
 
 /** Lo que cambiaría el autoprecio: miniatura y precio actual → nuevo. Nada se toca sin pulsar Aplicar. */
 @Composable
-private fun AutoPricePreview(p: List<PricePlan>, noMarket: Int, onDismiss: () -> Unit, onApply: (List<PricePlan>) -> Unit) {
+private fun AutoPricePreview(
+    vm: AppViewModel, p: List<PricePlan>, noMarket: Int, initialExcluded: Set<Long>?,
+    onDismiss: (Set<Long>) -> Unit, onApply: (List<PricePlan>) -> Unit,
+) {
     // Los cambios grandes empiezan sin marcar: hay que revisarlos a mano
-    var excluded by remember { mutableStateOf(p.filter { it.big }.map { it.item.id }.toSet()) }
+    var excluded by remember { mutableStateOf(initialExcluded ?: p.filter { it.big }.map { it.item.id }.toSet()) }
+    var detail by remember { mutableStateOf<PricePlan?>(null) }
+    detail?.let { d ->
+        CtItemDialog(vm, d.item, suggested = d.newCents) {
+            // si cambiaste el precio a mano en la ficha, esa carta ya no se toca desde aquí
+            val now = vm.ctStock?.firstOrNull { it.id == d.item.id }
+            if (now == null || now.priceCents != d.item.priceCents || now.quantity != d.item.quantity) excluded = excluded + d.item.id
+            detail = null
+        }
+    }
     var view by remember { mutableStateOf("all") }
     val chosen = p.filter { it.item.id !in excluded }
     val up = chosen.count { it.newCents > it.item.priceCents }
@@ -616,7 +647,7 @@ private fun AutoPricePreview(p: List<PricePlan>, noMarket: Int, onDismiss: () ->
         else -> p
     }.sortedByDescending { if (it.big) 1 else 0 }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { onDismiss(excluded) },
         title = { Text(if (p.isEmpty()) "Nada que cambiar" else "Cambios de precio") },
         text = {
             Column {
@@ -635,6 +666,7 @@ private fun AutoPricePreview(p: List<PricePlan>, noMarket: Int, onDismiss: () ->
                         "⚠ $bigCount con cambio grande (más del doble o menos de la mitad): sin marcar, revísalas.",
                         color = Amber, style = MaterialTheme.typography.labelSmall,
                     )
+                    Text("Toca una carta para ver sus ofertas y ajustarla a mano.", color = Muted, style = MaterialTheme.typography.labelSmall)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         item { Chip("Todas ${p.size}", view == "all") { view = "all" } }
                         item { Chip("Suben", view == "up") { view = "up" } }
@@ -650,7 +682,7 @@ private fun AutoPricePreview(p: List<PricePlan>, noMarket: Int, onDismiss: () ->
                             val on = x.item.id !in excluded
                             val toggle = { excluded = if (on) excluded + x.item.id else excluded - x.item.id }
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { toggle() }.padding(vertical = 4.dp),
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { detail = x }.padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Checkbox(checked = on, onCheckedChange = { toggle() })
@@ -686,23 +718,23 @@ private fun AutoPricePreview(p: List<PricePlan>, noMarket: Int, onDismiss: () ->
                 Text("Aplicar ${toApply.size}" + when (view) { "up" -> " que suben"; "down" -> " que bajan"; "big" -> " grandes"; else -> "" })
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(if (p.isEmpty()) "Cerrar" else "Cancelar") } },
+        dismissButton = { TextButton(onClick = { onDismiss(excluded) }) { Text(if (p.isEmpty()) "Cerrar" else "Cerrar (se guarda)") } },
     )
 }
 
 // ===================================================================== Editar un producto del stock
 
 @Composable
-fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, onDismiss: () -> Unit) {
+fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, suggested: Long? = null, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var price by remember { mutableStateOf(centsText(item.priceCents)) }
+    var price by remember { mutableStateOf(centsText(suggested ?: item.priceCents)) }
     var qty by remember { mutableStateOf(item.quantity.toString()) }
     var offers by remember { mutableStateOf<List<CardTrader.Offer>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     // Ajuste solo para esta carta, sobre el precio base (el actual o el de la posición elegida)
-    var base by remember { mutableStateOf(item.priceCents) }
+    var base by remember { mutableStateOf(suggested ?: item.priceCents) }
     var pct by remember { mutableStateOf(false) }
     var adj by remember { mutableStateOf(0) }          // céntimos o puntos de %
     fun adjusted(b: Long): Long =
@@ -754,6 +786,7 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, onDismiss: () -> 
                         Text(details(item), color = Muted, style = MaterialTheme.typography.bodySmall)
                         Pad(4)
                         Text("Ahora: ${euros(item.priceCents)} · x${item.quantity}", color = Amber)
+                        suggested?.let { Text("Autoprecio propone: ${euros(it)}", color = Muted, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
                 Pad(8)
