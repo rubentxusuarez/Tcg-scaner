@@ -133,6 +133,12 @@ fun CollectionScreen(vm: AppViewModel) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Más") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Actualizar precios") }, onClick = { menu = false; vm.refreshPrices() })
+                            DropdownMenuItem(
+                                text = { Text(if (vm.ctPriceRef) "Precios: CardTrader Zero ✓ (pasar a Cardmarket)" else "Precios: Cardmarket ✓ (pasar a CardTrader Zero)") },
+                                onClick = {
+                                    menu = false
+                                    if (!vm.ctPriceRef && vm.ctToken.isBlank()) vm.showCt = true else vm.setPriceRef(!vm.ctPriceRef)
+                                })
                             DropdownMenuItem(text = { Text("Exportar todas las colecciones (CSV)") },
                                 onClick = { menu = false; export(null, "coleccion_completa") })
                             DropdownMenuItem(text = { Text("Exportar todo para CardTrader (CSV)") },

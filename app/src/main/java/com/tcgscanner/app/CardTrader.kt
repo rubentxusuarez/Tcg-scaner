@@ -496,4 +496,54 @@ object CardTrader {
         }
         return ""
     }
+
+    // ------------------------------------------------------------------ Precio mínimo en CardTrader Zero
+
+    const val ZERO = "CardTrader Zero"
+
+    /** expansion_id → (cuándo, blueprint_id → (mín. normal, mín. foil) en céntimos). */
+    private val zeroCache = ConcurrentHashMap<Long, Pair<Long, Map<Long, Pair<Long?, Long?>>>>()
+
+    private fun zeroMins(token: String, expansionId: Long, myUserId: Long): Map<Long, Pair<Long?, Long?>> {
+        zeroCache[expansionId]?.let { (at, m) -> if (System.currentTimeMillis() - at < 6 * 3_600_000L) return m }
+        val o = call(token, "GET", "/marketplace/products?expansion_id=$expansionId") as? JSONObject ?: JSONObject()
+        val out = HashMap<Long, Pair<Long?, Long?>>()
+        for (k in o.keys()) {
+            val bp = k.toLongOrNull() ?: continue
+            var normal: Long? = null
+            var foil: Long? = null
+            for (p in o.optJSONArray(k).objs()) {
+                val u = p.optJSONObject("user")
+                if (u?.optBoolean("can_sell_via_hub", false) != true) continue
+                if (myUserId != 0L && u.optLong("id") == myUserId) continue
+                val cents = p.optJSONObject("price")?.optLong("cents") ?: continue
+                if (cents <= 0) continue
+                val props = p.optJSONObject("properties_hash")
+                var isFoil = false
+                props?.let { pr -> pr.keys().forEach { pk -> if (pk.endsWith("foil")) isFoil = pr.optBoolean(pk, false) } }
+                if (isFoil) foil = minOf(foil ?: cents, cents) else normal = minOf(normal ?: cents, cents)
+            }
+            out[bp] = normal to foil
+        }
+        zeroCache[expansionId] = System.currentTimeMillis() to out
+        return out
+    }
+
+    /** Precio más barato en CardTrader Zero (normal, foil) en euros, o null si la carta no está en CardTrader. */
+    suspend fun zeroPrice(token: String, card: Card, myUserId: Long): Pair<Double?, Double?>? {
+        val bp = blueprint(token, card) ?: return null
+        val m = io { zeroMins(token, bp.expansionId, myUserId) }[bp.id] ?: return null to null
+        return m.first?.let { it / 100.0 } to m.second?.let { it / 100.0 }
+    }
 }
+
+/** La carta con el precio de CardTrader Zero como precio principal (si hay ofertas). */
+fun Card.withZero(normal: Double?, foil: Double?): Card {
+    val rest = prices.filter { it.source != CardTrader.ZERO }
+    return if (normal == null && foil == null) copy(prices = rest)
+    else copy(prices = listOf(PriceRow(CardTrader.ZERO, normal, foil, "EUR")) + rest)
+}
+
+/** La carta con el precio de Cardmarket (u otro) de nuevo como principal. */
+fun Card.zeroLast(): Card =
+    copy(prices = prices.filter { it.source != CardTrader.ZERO } + prices.filter { it.source == CardTrader.ZERO })

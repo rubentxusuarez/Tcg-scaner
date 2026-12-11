@@ -94,6 +94,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putInt("ct_pos", position).putString("ct_min", ctMinText).putString("ct_under", ctUnderText).apply()
     }
 
+    /** Precio de referencia de la app: el más barato de CardTrader Zero (true) o el de Cardmarket (false). */
+    var ctPriceRef by mutableStateOf(prefs.getBoolean("ct_price", false))
+        private set
+
+    fun setPriceRef(zero: Boolean) {
+        ctPriceRef = zero
+        prefs.edit().putBoolean("ct_price", zero).apply()
+        if (zero) applyZeroPrices(allCards())
+        else { transformCards { it.zeroLast() }; save() }
+    }
+
+    private fun allCards() = (collection.map { it.card } + pending.map { it.card } + decks.flatMap { d -> d.cards.map { it.card } })
+        .distinctBy { it.key }
+
+    private fun transformCards(only: Set<String>? = null, f: (Card) -> Card) {
+        for (i in collection.indices) if (only == null || collection[i].card.key in only) collection[i] = collection[i].copy(card = f(collection[i].card))
+        for (i in pending.indices) if (only == null || pending[i].card.key in only) pending[i] = pending[i].copy(card = f(pending[i].card))
+        for (i in decks.indices) {
+            val d = decks[i]
+            decks[i] = d.copy(cards = d.cards.map { dc -> if (only == null || dc.card.key in only) dc.copy(card = f(dc.card)) else dc })
+        }
+    }
+
+    /** Pone como precio principal el más barato de CardTrader Zero de esas cartas. */
+    fun applyZeroPrices(cards: List<Card>) {
+        if (ctToken.isBlank() || cards.isEmpty()) return
+        viewModelScope.launch {
+            val list = cards.distinctBy { it.key }
+            val got = HashMap<String, Pair<Double?, Double?>>()
+            list.forEachIndexed { i, c ->
+                if (list.size > 1) refreshing = "Precios CardTrader Zero ${i + 1}/${list.size}"
+                try {
+                    CardTrader.zeroPrice(ctToken, c, ctUserId)?.let { got[c.key] = it }
+                } catch (e: Exception) {
+                    if (e.message?.contains("Token") == true) { message = e.message; return@forEachIndexed }
+                }
+            }
+            if (list.size > 1) refreshing = null
+            transformCards(got.keys) { c -> got[c.key]?.let { (n, f) -> c.withZero(n, f) } ?: c }
+            save()
+        }
+    }
+
     /** Botón CardTrader: al stock si ya hay token; si no, a conectar. */
     fun openCardTrader() { if (ctToken.isBlank()) showCt = true else open(Route.CtStock) }
 
@@ -495,6 +538,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             pending.add(0, old.copy(quantity = old.quantity + entry.quantity))
         } else pending.add(0, entry)
         save()
+        if (ctPriceRef) applyZeroPrices(listOf(entry.card))
     }
 
     /** Quita del lote escaneado las cartas ya subidas (a CardTrader, por ejemplo). */
@@ -662,6 +706,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             refreshing = null
             save()
+            if (ctPriceRef) applyZeroPrices(allCards())
         }
     }
 
