@@ -242,7 +242,26 @@ fun CtAutoPriceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
 
 // ===================================================================== Stock
 
-private class PricePlan(val item: CardTrader.StockItem, val newCents: Long) {
+/**
+ * Una carta en la revisión del autoprecio. Guarda el precio que tendría en cada posición (1.ª–4.ª)
+ * para poder cambiar de posición en la propia ventana sin volver a consultar el mercado.
+ */
+private class PricePlan(val item: CardTrader.StockItem, val byPos: LongArray, val mode: String, startPos: Int) {
+    var pos by mutableStateOf(startPos)
+
+    val newCents: Long
+        get() {
+            val s = byPos[(pos - 1).coerceIn(0, 3)]
+            return when {
+                s < 0 -> item.priceCents
+                mode == "down" && s > item.priceCents -> item.priceCents
+                mode == "up" && s < item.priceCents -> item.priceCents
+                else -> s
+            }
+        }
+
+    val changed: Boolean get() = newCents != item.priceCents
+
     /** Cambio grande: más del doble o menos de la mitad (y más de 0,50 €). Se deja sin marcar. */
     val big: Boolean
         get() = kotlin.math.abs(newCents - item.priceCents) > 50 &&
@@ -315,9 +334,13 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                     try {
                         val offers = expOffers?.get(it.blueprintId)?.filter { o -> o.foil == it.foil }
                             ?: CardTrader.offers(vm.ctToken, it.blueprintId, it.foil).also { delay(120) }
-                        if (vm.ctRulesOn && vm.ctRuleFor(it.priceCents) == null) { skipped++; continue }
-                        val s = vm.ctAutoPrice(offers, CardTrader.languageNameOf(it.language), CardTrader.conditionCodeOf(it.condition), it.priceCents)
-                        if (s == null) noMarket++ else if (s != it.priceCents) out += PricePlan(it, s)
+                        val rule = if (vm.ctRulesOn) vm.ctRuleFor(it.priceCents) ?: run { skipped++; null } else null
+                        if (vm.ctRulesOn && rule == null) continue
+                        val lang = CardTrader.languageNameOf(it.language)
+                        val cond = CardTrader.conditionCodeOf(it.condition)
+                        val byPos = LongArray(4) { i -> vm.ctSuggest(offers, lang, cond, i + 1) ?: -1L }
+                        if (byPos[0] < 0) noMarket++
+                        else out += PricePlan(it, byPos, rule?.mode ?: "both", rule?.position ?: vm.ctPosition)
                     } catch (e: Exception) {
                         noMarket++
                         if (e.message?.contains("Token") == true) break
@@ -325,7 +348,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                 }
             }
             progress = null
-            plan = out.sortedByDescending { kotlin.math.abs(it.newCents - it.item.priceCents) } to (noMarket + skipped)
+            plan = out to (noMarket + skipped)
             planExcluded = null
             showPlan = true
         }
@@ -431,7 +454,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                     colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Color.Black),
                 ) { Text("Revisar ${shown.size}") }
                 plan?.let { (l, _) ->
-                    TextButton(enabled = progress == null, onClick = { showPlan = true }) { Text("Ver última revisión (${l.size})") }
+                    TextButton(enabled = progress == null, onClick = { showPlan = true }) { Text("Ver última revisión (${l.count { it.changed }})") }
                 }
             }
         }
@@ -621,11 +644,11 @@ private fun StockRow(s: CardTrader.StockItem, modifier: Modifier) {
 /** Lo que cambiaría el autoprecio: miniatura y precio actual → nuevo. Nada se toca sin pulsar Aplicar. */
 @Composable
 private fun AutoPricePreview(
-    vm: AppViewModel, p: List<PricePlan>, noMarket: Int, initialExcluded: Set<Long>?,
+    vm: AppViewModel, all: List<PricePlan>, noMarket: Int, initialExcluded: Set<Long>?,
     onDismiss: (Set<Long>) -> Unit, onApply: (List<PricePlan>) -> Unit,
 ) {
     // Los cambios grandes empiezan sin marcar: hay que revisarlos a mano
-    var excluded by remember { mutableStateOf(initialExcluded ?: p.filter { it.big }.map { it.item.id }.toSet()) }
+    var excluded by remember { mutableStateOf(initialExcluded ?: all.filter { it.big }.map { it.item.id }.toSet()) }
     var detail by remember { mutableStateOf<PricePlan?>(null) }
     detail?.let { d ->
         CtItemDialog(vm, d.item, suggested = d.newCents) {
@@ -636,74 +659,110 @@ private fun AutoPricePreview(
         }
     }
     var view by remember { mutableStateOf("all") }
+    var langSel by remember { mutableStateOf<String?>(null) }
+    var foilSel by remember { mutableStateOf("all") }
+
+    // Filtro por idioma y foil (también decide a qué cartas se aplica el cambio de posición)
+    val filtered = all.filter {
+        (langSel == null || it.item.language.uppercase() == langSel) &&
+            (foilSel == "all" || (foilSel == "foil") == it.item.foil)
+    }
+    val p = filtered.filter { it.changed }
     val chosen = p.filter { it.item.id !in excluded }
     val up = chosen.count { it.newCents > it.item.priceCents }
     val down = chosen.size - up
     val bigCount = p.count { it.big }
+    val unchanged = filtered.size - p.size
     val shown = when (view) {
         "up" -> p.filter { it.newCents > it.item.priceCents && !it.big }
         "down" -> p.filter { it.newCents < it.item.priceCents && !it.big }
         "big" -> p.filter { it.big }
         else -> p
-    }.sortedByDescending { if (it.big) 1 else 0 }
+    }.sortedWith(compareByDescending<PricePlan> { it.big }.thenByDescending { kotlin.math.abs(it.newCents - it.item.priceCents) })
+    val langs = all.map { it.item.language.uppercase() }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
+        .entries.sortedByDescending { it.value }.map { it.key }
+    val positions = filtered.map { it.pos }.distinct()
+
     AlertDialog(
         onDismissRequest = { onDismiss(excluded) },
-        title = { Text(if (p.isEmpty()) "Nada que cambiar" else "Cambios de precio") },
+        title = { Text("Cambios de precio") },
         text = {
             Column {
-                if (p.isEmpty()) {
-                    Text("Todas las cartas revisadas ya están en la posición elegida.")
-                    if (noMarket > 0) Text("$noMarket sin cambios (sin ofertas o fuera de las reglas).", color = Muted)
-                } else {
-                    Text(
-                        "↑ suben $up · ↓ bajan $down" + if (noMarket > 0) " · $noMarket sin cambios (sin ofertas o fuera de reglas)" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    val before = chosen.sumOf { it.item.priceCents * it.item.quantity }
-                    val after = chosen.sumOf { it.newCents * it.item.quantity }
-                    Text("Valor: ${euros(before)} → ${euros(after)}", fontWeight = FontWeight.Bold, color = if (after >= before) Up else Down)
-                    if (bigCount > 0) Text(
-                        "⚠ $bigCount con cambio grande (más del doble o menos de la mitad): sin marcar, revísalas.",
-                        color = Amber, style = MaterialTheme.typography.labelSmall,
-                    )
-                    Text("Toca una carta para ver sus ofertas y ajustarla a mano.", color = Muted, style = MaterialTheme.typography.labelSmall)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        item { Chip("Todas ${p.size}", view == "all") { view = "all" } }
-                        item { Chip("Suben", view == "up") { view = "up" } }
-                        item { Chip("Bajan", view == "down") { view = "down" } }
-                        if (bigCount > 0) item { Chip("⚠ Grandes $bigCount", view == "big") { view = "big" } }
+                Text(
+                    "↑ suben $up · ↓ bajan $down · ${unchanged + noMarket} sin cambios",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                val before = chosen.sumOf { it.item.priceCents * it.item.quantity }
+                val after = chosen.sumOf { it.newCents * it.item.quantity }
+                Text("Valor: ${euros(before)} → ${euros(after)}", fontWeight = FontWeight.Bold, color = if (after >= before) Up else Down)
+                if (bigCount > 0) Text(
+                    "⚠ $bigCount con cambio grande (más del doble o menos de la mitad): sin marcar, revísalas.",
+                    color = Amber, style = MaterialTheme.typography.labelSmall,
+                )
+                // ---- idioma y foil
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    item { Chip("Todos idiomas", langSel == null) { langSel = null } }
+                    items(langs) { l -> Chip(l, langSel == l) { langSel = l } }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    item { Chip("Foil y normal", foilSel == "all") { foilSel = "all" } }
+                    item { Chip("Solo foil", foilSel == "foil") { foilSel = "foil" } }
+                    item { Chip("Solo normal", foilSel == "normal") { foilSel = "normal" } }
+                }
+                // ---- posición para las cartas de este filtro
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Posición: ", style = MaterialTheme.typography.bodySmall)
+                    ChipRow(
+                        listOf("1" to "1.ª", "2" to "2.ª", "3" to "3.ª", "4" to "4.ª"),
+                        if (positions.size == 1) positions.first().toString() else "", compact = true,
+                    ) { v ->
+                        val n = v.toInt()
+                        filtered.forEach { it.pos = n }
+                        // las que ahora queden con cambio grande se desmarcan para revisarlas
+                        excluded = excluded + filtered.filter { it.big }.map { it.item.id }
                     }
-                    Row {
-                        TextButton(onClick = { excluded = excluded - shown.map { it.item.id }.toSet() }) { Text("Marcar estas") }
-                        TextButton(onClick = { excluded = excluded + shown.map { it.item.id } }) { Text("Desmarcar estas") }
-                    }
-                    LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                        items(shown, key = { it.item.id }) { x ->
-                            val on = x.item.id !in excluded
-                            val toggle = { excluded = if (on) excluded + x.item.id else excluded - x.item.id }
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { detail = x }.padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(checked = on, onCheckedChange = { toggle() })
-                                CtThumb(x.item, Modifier.width(48.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(x.item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    "La posición se aplica a las cartas del idioma y tipo elegidos. Toca una carta para ver sus ofertas.",
+                    color = Muted, style = MaterialTheme.typography.labelSmall,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    item { Chip("Todas ${p.size}", view == "all") { view = "all" } }
+                    item { Chip("Suben", view == "up") { view = "up" } }
+                    item { Chip("Bajan", view == "down") { view = "down" } }
+                    if (bigCount > 0) item { Chip("⚠ Grandes $bigCount", view == "big") { view = "big" } }
+                }
+                Row {
+                    TextButton(onClick = { excluded = excluded - shown.map { it.item.id }.toSet() }) { Text("Marcar estas") }
+                    TextButton(onClick = { excluded = excluded + shown.map { it.item.id } }) { Text("Desmarcar estas") }
+                }
+                if (shown.isEmpty()) Text("Nada que cambiar con este filtro.", color = Muted)
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(shown, key = { it.item.id }) { x ->
+                        val on = x.item.id !in excluded
+                        val toggle = { excluded = if (on) excluded + x.item.id else excluded - x.item.id }
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { detail = x }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = on, onCheckedChange = { toggle() })
+                            CtThumb(x.item, Modifier.width(48.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(x.item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    (CardTrader.meta[x.item.blueprintId]?.code?.uppercase()?.ifBlank { null }?.let { "$it · " } ?: "") +
+                                        details(x.item) + " · x${x.item.quantity} · ${x.pos}.ª",
+                                    color = Muted, fontSize = 10.sp, maxLines = 1,
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (x.big) Text("⚠ ", color = Amber, fontSize = 12.sp)
+                                    Text(euros(x.item.priceCents), color = Muted, fontSize = 12.sp, textDecoration = TextDecoration.LineThrough)
+                                    Text("  →  ", fontSize = 12.sp)
                                     Text(
-                                        (CardTrader.meta[x.item.blueprintId]?.code?.uppercase()?.ifBlank { null }?.let { "$it · " } ?: "") +
-                                            details(x.item) + " · x${x.item.quantity}",
-                                        color = Muted, fontSize = 10.sp, maxLines = 1,
+                                        euros(x.newCents), fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                                        color = if (x.newCents > x.item.priceCents) Up else Down,
                                     )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (x.big) Text("⚠ ", color = Amber, fontSize = 12.sp)
-                                        Text(euros(x.item.priceCents), color = Muted, fontSize = 12.sp, textDecoration = TextDecoration.LineThrough)
-                                        Text("  →  ", fontSize = 12.sp)
-                                        Text(
-                                            euros(x.newCents), fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                                            color = if (x.newCents > x.item.priceCents) Up else Down,
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -712,13 +771,13 @@ private fun AutoPricePreview(
             }
         },
         confirmButton = {
-            // Solo se aplican las marcadas de la lista que estás viendo (Todas, Suben, Bajan o Grandes)
+            // Solo se aplican las marcadas de la lista que estás viendo (filtros incluidos)
             val toApply = shown.filter { it.item.id !in excluded }
-            if (p.isNotEmpty()) TextButton(enabled = toApply.isNotEmpty(), onClick = { onApply(toApply) }) {
+            TextButton(enabled = toApply.isNotEmpty(), onClick = { onApply(toApply) }) {
                 Text("Aplicar ${toApply.size}" + when (view) { "up" -> " que suben"; "down" -> " que bajan"; "big" -> " grandes"; else -> "" })
             }
         },
-        dismissButton = { TextButton(onClick = { onDismiss(excluded) }) { Text(if (p.isEmpty()) "Cerrar" else "Cerrar (se guarda)") } },
+        dismissButton = { TextButton(onClick = { onDismiss(excluded) }) { Text("Cerrar (se guarda)") } },
     )
 }
 
