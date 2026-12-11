@@ -639,12 +639,15 @@ private fun PendingBar(vm: AppViewModel, onSave: () -> Unit) {
 @Composable
 private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave: () -> Unit) {
     var editing by remember { mutableStateOf<CollectionEntry?>(null) }
+    var toCardTrader by remember { mutableStateOf(false) }
+    if (toCardTrader) CtUploadDialog(vm, vm.pending.toList()) { toCardTrader = false }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Lote escaneado (${vm.pending.sumOf { it.quantity }})") },
         text = {
+          Column {
             if (vm.pending.isEmpty()) Text("No queda ninguna carta.", color = Muted)
-            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+            LazyColumn(Modifier.heightIn(max = 400.dp)) {
                 items(vm.pending.toList(), key = { it.id }) { e ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { editing = e }.padding(vertical = 4.dp),
@@ -673,6 +676,8 @@ private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave:
                     }
                 }
             }
+            if (vm.pending.isNotEmpty()) TextButton(onClick = { toCardTrader = true }) { Text("Subir a CardTrader") }
+          }
         },
         confirmButton = { TextButton(enabled = vm.pending.isNotEmpty(), onClick = onSave) { Text("Guardar…") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Seguir escaneando") } },

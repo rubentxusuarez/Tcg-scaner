@@ -28,6 +28,7 @@ sealed class Route {
     data class SetCards(val set: SetInfo) : Route()
     data class BinderView(val binderId: String?) : Route()   // null = toda la colección
     data class DeckView(val deckId: String) : Route()
+    object CtStock : Route()
 }
 
 const val BACKUP_NAME = "tcgscanner_copia.json"
@@ -59,6 +60,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var scanBinder by mutableStateOf(prefs.getString("scanBinder", Binder.MAIN) ?: Binder.MAIN)
         private set
+
+    // ------------------------------------------------------------ CardTrader (el token solo vive en este móvil)
+    var ctToken by mutableStateOf(prefs.getString("ct_token", "") ?: "")
+        private set
+    var ctPosition by mutableStateOf(prefs.getInt("ct_pos", 1))
+        private set
+    var ctMinText by mutableStateOf(prefs.getString("ct_min", "0.02") ?: "0.02")
+        private set
+    var ctUnderText by mutableStateOf(prefs.getString("ct_under", "0.01") ?: "0.01")
+        private set
+    var ctUserId by mutableStateOf(prefs.getLong("ct_user", 0L))
+        private set
+    var showCt by mutableStateOf(false)
+    var ctStock by mutableStateOf<List<CardTrader.StockItem>?>(null)
+
+    fun saveCt(token: String, position: Int, minText: String, underText: String) {
+        ctToken = token.trim(); ctPosition = position; ctMinText = minText.trim(); ctUnderText = underText.trim()
+        prefs.edit().putString("ct_token", ctToken).putInt("ct_pos", position)
+            .putString("ct_min", ctMinText).putString("ct_under", ctUnderText).apply()
+    }
+
+    fun noteCtUser(id: Long) {
+        if (id > 0 && id != ctUserId) { ctUserId = id; prefs.edit().putLong("ct_user", id).apply() }
+    }
+
+    private fun cents(text: String, default: Double) = Math.round((text.replace(',', '.').toDoubleOrNull() ?: default) * 100)
+
+    /** Precio (en céntimos) para quedar en la posición elegida, según las ofertas de otros vendedores. */
+    fun ctSuggest(offers: List<CardTrader.Offer>, language: String, condition: String, position: Int = ctPosition): Long? =
+        CardTrader.suggest(
+            CardTrader.comparable(offers, language, condition, ctUserId),
+            position, cents(ctUnderText, 0.01), cents(ctMinText, 0.02),
+        )
 
     fun selectGame(g: Game) {
         game = g; prefs.edit().putString("game", g.name).apply()

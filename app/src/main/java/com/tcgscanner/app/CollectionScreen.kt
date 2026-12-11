@@ -265,6 +265,8 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
     androidx.activity.compose.BackHandler(enabled = selecting) { selected.clear() }
     val export = rememberCsvExporter(vm)
     val exportCt = rememberCsvExporter(vm, cardTrader = true)
+    var uploadCt by remember { mutableStateOf<List<CollectionEntry>?>(null) }
+    uploadCt?.let { CtUploadDialog(vm, it) { uploadCt = null } }
     val context = LocalContext.current
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && binderId != null) {
@@ -334,6 +336,8 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                                 onClick = { menu = false; export(binderId, title) })
                             DropdownMenuItem(text = { Text("Exportar CSV (CardTrader)") },
                                 onClick = { menu = false; exportCt(binderId, title) })
+                            DropdownMenuItem(text = { Text("Subir a CardTrader") },
+                                onClick = { menu = false; uploadCt = all.toList() })
                             if (binderId != null) DropdownMenuItem(text = { Text("Importar CSV (Cardmarket)") },
                                 onClick = { menu = false; importer.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "*/*")) })
                             DropdownMenuItem(text = { Text(if (grid) "Ver como lista" else "Ver como cuadrícula") },

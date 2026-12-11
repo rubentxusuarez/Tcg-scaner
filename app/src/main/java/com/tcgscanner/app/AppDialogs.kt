@@ -43,6 +43,7 @@ fun AppDialogs(vm: AppViewModel) {
     val u = vm.update
     val inc = vm.incoming
     val news = vm.whatsNew
+    if (vm.showCt) CardTraderDialog(vm) { vm.showCt = false }
     if (inc != null) IncomingDialog(vm, inc.first, inc.second)
     else if (news != null) WhatsNewDialog(news) { vm.whatsNew = null }
     else if (u != null && !vm.updateDismissed) UpdateDialog(vm, u)
@@ -185,6 +186,11 @@ fun BackupDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 )
                 TextButton(onClick = pickNew) { Text(if (vm.backupFolder == null) "Copiar también en otra carpeta" else "Cambiar la otra carpeta") }
                 TextButton(onClick = pickRestore) { Text("Cargar una copia de una carpeta (sustituye lo actual)") }
+                Pad(8)
+                Text("CardTrader", fontWeight = FontWeight.Bold)
+                TextButton(onClick = { vm.showCt = true; onDismiss() }) {
+                    Text(if (vm.ctToken.isBlank()) "Conectar con CardTrader" else "CardTrader: conexión, stock y autoprecio")
+                }
                 Pad(8)
                 Text("Versión", fontWeight = FontWeight.Bold)
                 Text("Build ${Updater.currentBuild} · ${BuildConfig.VERSION_NAME}", color = Muted)
