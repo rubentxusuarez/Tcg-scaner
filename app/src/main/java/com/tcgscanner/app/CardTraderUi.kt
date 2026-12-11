@@ -211,7 +211,12 @@ fun CtAutoPriceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
 
 // ===================================================================== Stock
 
-private class PricePlan(val item: CardTrader.StockItem, val newCents: Long)
+private class PricePlan(val item: CardTrader.StockItem, val newCents: Long) {
+    /** Cambio grande: más del doble o menos de la mitad (y más de 0,50 €). Se deja sin marcar. */
+    val big: Boolean
+        get() = kotlin.math.abs(newCents - item.priceCents) > 50 &&
+            (newCents > item.priceCents * 2 || newCents * 2 < item.priceCents)
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -564,10 +569,19 @@ private fun StockRow(s: CardTrader.StockItem, modifier: Modifier) {
 /** Lo que cambiaría el autoprecio: miniatura y precio actual → nuevo. Nada se toca sin pulsar Aplicar. */
 @Composable
 private fun AutoPricePreview(p: List<PricePlan>, noMarket: Int, onDismiss: () -> Unit, onApply: (List<PricePlan>) -> Unit) {
-    var excluded by remember { mutableStateOf(setOf<Long>()) }
+    // Los cambios grandes empiezan sin marcar: hay que revisarlos a mano
+    var excluded by remember { mutableStateOf(p.filter { it.big }.map { it.item.id }.toSet()) }
+    var view by remember { mutableStateOf("all") }
     val chosen = p.filter { it.item.id !in excluded }
     val up = chosen.count { it.newCents > it.item.priceCents }
     val down = chosen.size - up
+    val bigCount = p.count { it.big }
+    val shown = when (view) {
+        "up" -> p.filter { it.newCents > it.item.priceCents && !it.big }
+        "down" -> p.filter { it.newCents < it.item.priceCents && !it.big }
+        "big" -> p.filter { it.big }
+        else -> p
+    }.sortedByDescending { if (it.big) 1 else 0 }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (p.isEmpty()) "Nada que cambiar" else "Cambios de precio") },
@@ -584,9 +598,22 @@ private fun AutoPricePreview(p: List<PricePlan>, noMarket: Int, onDismiss: () ->
                     val before = chosen.sumOf { it.item.priceCents * it.item.quantity }
                     val after = chosen.sumOf { it.newCents * it.item.quantity }
                     Text("Valor: ${euros(before)} → ${euros(after)}", fontWeight = FontWeight.Bold, color = if (after >= before) Up else Down)
-                    Text("Desmarca las que no quieras cambiar.", color = Muted, style = MaterialTheme.typography.labelSmall)
-                    LazyColumn(Modifier.heightIn(max = 440.dp)) {
-                        items(p, key = { it.item.id }) { x ->
+                    if (bigCount > 0) Text(
+                        "⚠ $bigCount con cambio grande (más del doble o menos de la mitad): sin marcar, revísalas.",
+                        color = Amber, style = MaterialTheme.typography.labelSmall,
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        item { Chip("Todas ${p.size}", view == "all") { view = "all" } }
+                        item { Chip("Suben", view == "up") { view = "up" } }
+                        item { Chip("Bajan", view == "down") { view = "down" } }
+                        if (bigCount > 0) item { Chip("⚠ Grandes $bigCount", view == "big") { view = "big" } }
+                    }
+                    Row {
+                        TextButton(onClick = { excluded = excluded - shown.map { it.item.id }.toSet() }) { Text("Marcar estas") }
+                        TextButton(onClick = { excluded = excluded + shown.map { it.item.id } }) { Text("Desmarcar estas") }
+                    }
+                    LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                        items(shown, key = { it.item.id }) { x ->
                             val on = x.item.id !in excluded
                             val toggle = { excluded = if (on) excluded + x.item.id else excluded - x.item.id }
                             Row(
@@ -604,6 +631,7 @@ private fun AutoPricePreview(p: List<PricePlan>, noMarket: Int, onDismiss: () ->
                                         color = Muted, fontSize = 10.sp, maxLines = 1,
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (x.big) Text("⚠ ", color = Amber, fontSize = 12.sp)
                                         Text(euros(x.item.priceCents), color = Muted, fontSize = 12.sp, textDecoration = TextDecoration.LineThrough)
                                         Text("  →  ", fontSize = 12.sp)
                                         Text(

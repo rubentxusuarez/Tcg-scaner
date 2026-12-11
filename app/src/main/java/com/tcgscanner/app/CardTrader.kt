@@ -425,9 +425,13 @@ object CardTrader {
         if (lv.isEmpty()) return null
         val pos = position.coerceAtLeast(1)
         val p = if (lv.size < pos) lv.last()
+        else if (pos == 1) lv[0] - undercutCents
         else {
-            val target = lv[pos - 1] - undercutCents
-            if (pos >= 2) maxOf(target, lv[pos - 2]) else target
+            val prev = lv[pos - 2]
+            val next = lv[pos - 1]
+            // Si el siguiente precio es desproporcionado (más del doble), es una oferta absurda:
+            // no se salta hasta él, se iguala el escalón anterior
+            if (next > prev * 2 && next - prev > 50) prev else maxOf(next - undercutCents, prev)
         }
         return maxOf(p, minCents)
     }
