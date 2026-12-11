@@ -43,6 +43,7 @@ object CardTrader {
     data class Offer(
         val priceCents: Long, val quantity: Int, val condition: String, val language: String,
         val seller: String, val sellerId: Long, val country: String,
+        val zero: Boolean = false,   // vende por CardTrader Zero (can_sell_via_hub)
     )
 
     data class Prop(val name: String, val values: List<String>)
@@ -254,13 +255,15 @@ object CardTrader {
                 quantity = p.optInt("quantity"), condition = props?.optString("condition").orEmpty(), language = lang,
                 seller = u?.optString("username").orEmpty(), sellerId = u?.optLong("id") ?: 0L,
                 country = u?.optString("country_code").orEmpty(),
+                zero = u?.optBoolean("can_sell_via_hub", false) ?: false,
             )
         }.filter { it.priceCents > 0 }.sortedBy { it.priceCents }
     }
 
     /** Filtra las ofertas por idioma y estado (si no queda ninguna, devuelve todas). */
-    fun comparable(offers: List<Offer>, language: String, condition: String, myUserId: Long): List<Offer> {
+    fun comparable(offers: List<Offer>, language: String, condition: String, myUserId: Long, zeroOnly: Boolean = false): List<Offer> {
         val others = offers.filter { myUserId == 0L || it.sellerId != myUserId }
+            .filter { !zeroOnly || it.zero }
         val langs = languageCandidates(language).map { it.lowercase() }
         val byLang = others.filter { it.language.isBlank() || it.language.lowercase() in langs }.ifEmpty { others }
         val conds = conditionCandidates(condition)

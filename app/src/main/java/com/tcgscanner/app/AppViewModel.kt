@@ -70,6 +70,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var ctUnderText by mutableStateOf(prefs.getString("ct_under", "0.01") ?: "0.01")
         private set
+    /** true = comparar solo con la lista de CardTrader Zero; false = con todos (envío directo). */
+    var ctZero by mutableStateOf(prefs.getBoolean("ct_zero", true))
+        private set
     var ctUserId by mutableStateOf(prefs.getLong("ct_user", 0L))
         private set
     var showCt by mutableStateOf(false)
@@ -85,7 +88,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("ct_token", ctToken).putString("ct_account", ctAccount).apply()
     }
 
-    fun saveCtAuto(position: Int, minText: String, underText: String) {
+    fun saveCtAuto(position: Int, minText: String, underText: String, zero: Boolean = ctZero) {
+        ctZero = zero; prefs.edit().putBoolean("ct_zero", zero).apply()
         ctPosition = position; ctMinText = minText.trim(); ctUnderText = underText.trim()
         prefs.edit().putInt("ct_pos", position).putString("ct_min", ctMinText).putString("ct_under", ctUnderText).apply()
     }
@@ -102,7 +106,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Precio (en céntimos) para quedar en la posición elegida, según las ofertas de otros vendedores. */
     fun ctSuggest(offers: List<CardTrader.Offer>, language: String, condition: String, position: Int = ctPosition): Long? =
         CardTrader.suggest(
-            CardTrader.comparable(offers, language, condition, ctUserId),
+            CardTrader.comparable(offers, language, condition, ctUserId, ctZero),
             position, cents(ctUnderText, 0.01), cents(ctMinText, 0.02),
         )
 
