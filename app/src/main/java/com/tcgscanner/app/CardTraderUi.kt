@@ -731,9 +731,21 @@ private class UpItem(val entry: CollectionEntry) {
 
 /** Sube cartas a CardTrader mostrando las ofertas más baratas y dejando elegir el precio de cada una. */
 @Composable
-fun CtUploadDialog(vm: AppViewModel, entries: List<CollectionEntry>, onDismiss: () -> Unit) {
+fun CtUploadDialog(
+    vm: AppViewModel, entries: List<CollectionEntry>,
+    onUploaded: (List<CollectionEntry>) -> Unit = {}, onDismiss: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
-    val rows = remember { entries.map { UpItem(it) } }
+    val rows = remember { androidx.compose.runtime.mutableStateListOf<UpItem>().apply { addAll(entries.map { UpItem(it) }) } }
+    var autoMsg by remember { mutableStateOf<String?>(null) }
+
+    fun autoprice() {
+        var n = 0
+        for (r in rows) if (r.include && r.state == "ready") {
+            vm.ctSuggest(r.offers, r.entry.language, r.entry.condition)?.let { r.priceText = centsText(it); n++ }
+        }
+        autoMsg = "Autoprecio aplicado a $n (${if (vm.ctZero) "Zero" else "todos"}, ${vm.ctPosition}.ª posición)"
+    }
     var uploading by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<String?>(null) }
     var fatal by remember { mutableStateOf<String?>(null) }
@@ -785,8 +797,15 @@ fun CtUploadDialog(vm: AppViewModel, entries: List<CollectionEntry>, onDismiss: 
                 delay(150)
             }
             uploading = false
-            if (ok > 0) vm.ctStock = null   // se recarga al abrir el stock
-            summary = "Subidas: $ok" + if (bad > 0) " · con error: $bad" else ""
+            val done = rows.filter { it.state == "uploaded" }
+            if (done.isNotEmpty()) {
+                vm.ctStock = null   // se recarga al abrir el stock
+                onUploaded(done.map { it.entry })
+                rows.removeAll(done)
+                rows.forEach { if (it.state == "ready") it.include = false }
+            }
+            summary = "Subidas: $ok (quitadas del lote)" + (if (bad > 0) " · con error: $bad" else "") +
+                if (rows.isNotEmpty()) ". Quedan ${rows.size}: marca las que quieras subir o cierra para seguir escaneando." else ""
         }
     }
 
@@ -809,8 +828,19 @@ fun CtUploadDialog(vm: AppViewModel, entries: List<CollectionEntry>, onDismiss: 
                 }
                 fatal?.let { Text(it, color = Down) }
                 summary?.let { Text(it, color = Up, fontWeight = FontWeight.Bold) }
-                LazyColumn(Modifier.heightIn(max = 480.dp)) {
-                    items(rows) { row -> UpRow(vm, row, enabled = !uploading) }
+                val selectable = rows.filter { it.state == "ready" }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val all = selectable.isNotEmpty() && selectable.all { it.include }
+                    TextButton(enabled = !uploading && selectable.isNotEmpty(), onClick = { selectable.forEach { it.include = !all } }) {
+                        Text(if (all) "Ninguna" else "Todas")
+                    }
+                    TextButton(enabled = !uploading && readyCount > 0, onClick = { autoprice() }) { Text("Autopreciar marcadas") }
+                    TextButton(enabled = !uploading, onClick = { vm.showCtAuto = true }) { Text("Ajustes") }
+                }
+                autoMsg?.let { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall) }
+                if (rows.isEmpty()) Text("No quedan cartas por subir.", color = Muted)
+                LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                    items(rows, key = { it.entry.id }) { row -> UpRow(vm, row, enabled = !uploading) }
                 }
             }
         },
@@ -821,7 +851,7 @@ fun CtUploadDialog(vm: AppViewModel, entries: List<CollectionEntry>, onDismiss: 
                 }
             }
         },
-        dismissButton = { TextButton(enabled = !uploading, onClick = onDismiss) { Text("Cerrar") } },
+        dismissButton = { TextButton(enabled = !uploading, onClick = onDismiss) { Text("Cerrar y seguir") } },
     )
 }
 

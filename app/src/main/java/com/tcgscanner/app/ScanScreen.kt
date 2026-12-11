@@ -640,7 +640,10 @@ private fun PendingBar(vm: AppViewModel, onSave: () -> Unit) {
 private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave: () -> Unit) {
     var editing by remember { mutableStateOf<CollectionEntry?>(null) }
     var toCardTrader by remember { mutableStateOf(false) }
-    if (toCardTrader) CtUploadDialog(vm, vm.pending.toList()) { toCardTrader = false }
+    // Al cerrar la subida se vuelve directamente al escáner; las subidas salen del lote
+    if (toCardTrader) CtUploadDialog(vm, vm.pending.toList(), onUploaded = { vm.removePending(it) }) {
+        toCardTrader = false; onDismiss()
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Lote escaneado (${vm.pending.sumOf { it.quantity }})") },

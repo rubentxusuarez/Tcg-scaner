@@ -497,6 +497,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         save()
     }
 
+    /** Quita del lote escaneado las cartas ya subidas (a CardTrader, por ejemplo). */
+    fun removePending(done: List<CollectionEntry>) {
+        val ids = done.map { it.id }.toSet()
+        pending.removeAll { it.id in ids }
+        save()
+    }
+
     fun updatePending(old: CollectionEntry, new: CollectionEntry) {
         val i = pending.indexOfFirst { it.id == old.id }
         if (i < 0) return
