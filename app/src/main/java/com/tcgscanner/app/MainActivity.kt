@@ -27,6 +27,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -100,7 +103,7 @@ fun App(vm: AppViewModel = viewModel()) {
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(Modifier.fillMaxSize().padding(padding).swipeTabs(vm)) {
             val top = vm.stack.lastOrNull()
             key(top, vm.stack.size) { when (top) {
                 null -> when (vm.tab) {
@@ -154,5 +157,31 @@ class CrashLog(private val dir: java.io.File, private val next: Thread.UncaughtE
             )
         }
         next?.uncaughtException(t, e)
+    }
+}
+
+/** Deslizar a izquierda/derecha cambia entre Inicio, Buscar, Colección y Mazos.
+ *  No consume eventos: si una lista horizontal ya los usa, se ignora. */
+private fun Modifier.swipeTabs(vm: AppViewModel): Modifier = this.pointerInput(Unit) {
+    androidx.compose.foundation.gestures.awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var dx = 0f
+        var dy = 0f
+        var blocked = false
+        do {
+            val ev = awaitPointerEvent(PointerEventPass.Final)
+            ev.changes.forEach {
+                if (it.isConsumed) blocked = true
+                dx += it.position.x - it.previousPosition.x
+                dy += it.position.y - it.previousPosition.y
+            }
+        } while (ev.changes.any { it.pressed })
+        val tabs = listOf(Tab.HOME, Tab.SEARCH, Tab.COLLECTION, Tab.DECKS)
+        val i = tabs.indexOf(vm.tab)
+        if (!blocked && vm.stack.isEmpty() && i >= 0 &&
+            kotlin.math.abs(dx) > 160f && kotlin.math.abs(dx) > 2.5f * kotlin.math.abs(dy)) {
+            val n = if (dx < 0) i + 1 else i - 1
+            if (n in tabs.indices) vm.selectTab(tabs[n])
+        }
     }
 }
