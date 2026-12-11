@@ -550,26 +550,36 @@ object CardTrader {
     private var infoFile: File? = null
 
     fun init(dir: File) {
-        val f = File(dir, "ct_blueprints.json")
+        // Formato antiguo (JSON con ediciones enteras): podía ser tan grande que no se podía leer
+        File(dir, "ct_blueprints.json").delete()
+        val f = File(dir, "ct_blueprints.tsv")
         infoFile = f
         if (!f.exists()) return
         runCatching {
-            val o = JSONObject(f.readText())
-            o.keys().forEach { k ->
-                val v = o.optJSONObject(k) ?: return@forEach
-                meta[k.toLong()] = BpInfo(v.optLong("e"), v.optString("n"), v.optString("c"), v.optString("i"))
+            val loaded = HashMap<Long, BpInfo>()
+            f.bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    val p = line.split('\t')
+                    if (p.size >= 5) p[0].toLongOrNull()?.let { loaded[it] = BpInfo(p[1].toLongOrNull() ?: 0L, p[2], p[3], p[4]) }
+                }
             }
+            meta.putAll(loaded)
         }
     }
 
     @Synchronized
     private fun saveInfo() {
         val f = infoFile ?: return
-        val o = JSONObject()
-        meta.toMap().forEach { (k, v) ->
-            o.put(k.toString(), JSONObject().put("e", v.expansionId).put("n", v.expansion).put("c", v.code).put("i", v.image))
+        runCatching {
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            tmp.bufferedWriter().use { w ->
+                meta.toMap().forEach { (k, v) ->
+                    fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ')
+                    w.write("$k\t${v.expansionId}\t${clean(v.expansion)}\t${clean(v.code)}\t${clean(v.image)}\n")
+                }
+            }
+            tmp.renameTo(f)
         }
-        runCatching { f.writeText(o.toString()) }
     }
 
     private fun imageOf(x: Any?): String {
@@ -610,7 +620,8 @@ object CardTrader {
     private val tried = java.util.Collections.synchronizedSet(HashSet<Long>())
 
     suspend fun resolve(token: String, items: List<StockItem>, progress: (Int, Int) -> Unit) {
-        val missing = items.map { it.blueprintId }.distinct().filter { it !in meta && it !in tried }
+        val mine = items.map { it.blueprintId }.toHashSet()
+        val missing = mine.filter { it !in meta && it !in tried }
         if (missing.isEmpty()) return
         val exps = io { gameIds(token); expansions(token) }.associateBy { it.id }
         var done = 0
@@ -628,9 +639,12 @@ object CardTrader {
                             val eid = expansionIdOf(token, bp)
                             if (eid == 0L) return@io emptyMap<Long, BpInfo>()
                             val e = exps[eid]
-                            blueprints(token, eid).associate {
+                            // de la edición entera solo se guardan las cartas que tienes (si no, el archivo se hace enorme)
+                            val list = blueprints(token, eid)
+                            bpCache.remove(eid)
+                            list.filter { it.id in mine }.associate {
                                 it.id to BpInfo(eid, e?.name.orEmpty(), e?.code.orEmpty(), it.imageUrl)
-                            }
+                            }.ifEmpty { mapOf(bp to BpInfo(eid, e?.name.orEmpty(), e?.code.orEmpty(), "")) }
                         }
                         withContext(Dispatchers.Main) {
                             // sin ofertas en el mercado: se guarda igual para no volver a preguntar
