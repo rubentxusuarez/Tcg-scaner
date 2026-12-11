@@ -606,37 +606,50 @@ object CardTrader {
      * Completa edición e imagen de tu stock. Basta una consulta al mercado por edición: después se
      * descarga la lista de esa edición entera y quedan resueltas todas sus cartas de golpe.
      */
+    /** Cartas que ya se intentaron en esta sesión sin éxito (no se reintentan hasta reabrir la app). */
+    private val tried = java.util.Collections.synchronizedSet(HashSet<Long>())
+
     suspend fun resolve(token: String, items: List<StockItem>, progress: (Int, Int) -> Unit) {
-        val missing = items.map { it.blueprintId }.distinct().filter { it !in meta }
+        val missing = items.map { it.blueprintId }.distinct().filter { it !in meta && it !in tried }
         if (missing.isEmpty()) return
         val exps = io { gameIds(token); expansions(token) }.associateBy { it.id }
         var done = 0
         var sinceSave = 0
         try {
-        for (bp in missing) {
-            done++
-            if (bp in meta) continue
-            if (++sinceSave >= 15) { sinceSave = 0; io { saveInfo() } }
-            withContext(Dispatchers.Main) { progress(done, missing.size) }
-            try {
-                val found = io {
-                    val eid = expansionIdOf(token, bp)
-                    if (eid == 0L) return@io emptyMap<Long, BpInfo>()
-                    val e = exps[eid]
-                    blueprints(token, eid).associate {
-                        it.id to BpInfo(eid, e?.name.orEmpty(), e?.code.orEmpty(), it.imageUrl)
+            for (bp in missing) {
+                done++
+                if (bp in meta) continue
+                if (++sinceSave >= 15) { sinceSave = 0; io { saveInfo() } }
+                withContext(Dispatchers.Main) { progress(done, missing.size) }
+                var attempt = 0
+                while (true) {
+                    try {
+                        val found = io {
+                            val eid = expansionIdOf(token, bp)
+                            if (eid == 0L) return@io emptyMap<Long, BpInfo>()
+                            val e = exps[eid]
+                            blueprints(token, eid).associate {
+                                it.id to BpInfo(eid, e?.name.orEmpty(), e?.code.orEmpty(), it.imageUrl)
+                            }
+                        }
+                        withContext(Dispatchers.Main) {
+                            // sin ofertas en el mercado: se guarda igual para no volver a preguntar
+                            if (found.isEmpty()) meta[bp] = BpInfo(0L, "", "", "") else meta.putAll(found)
+                        }
+                        break
+                    } catch (e: CtError) {
+                        if (e.message?.contains("Token") == true) return
+                        // demasiadas peticiones: esperar y reintentar la misma carta
+                        if (e.message?.contains("Demasiadas") == true && attempt < 4) { attempt++; kotlinx.coroutines.delay(5000L * attempt); continue }
+                        tried += bp; break
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        tried += bp; break
                     }
                 }
-                withContext(Dispatchers.Main) {
-                    if (found.isEmpty()) meta[bp] = BpInfo(0L, "", "", "")
-                    else meta.putAll(found)
-                }
-            } catch (e: CtError) {
-                if (e.message?.contains("Token") == true) break
-            } catch (e: Exception) {
-                // sin conexión o fallo puntual: se reintenta la próxima vez
+                kotlinx.coroutines.delay(150)
             }
-        }
         } finally {
             // también si se sale de la pantalla a medias: lo cargado no se pierde
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { saveInfo() }

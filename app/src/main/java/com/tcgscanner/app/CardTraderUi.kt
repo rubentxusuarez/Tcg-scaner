@@ -285,7 +285,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
     // Edición y miniatura de cada carta (se guardan en el móvil; solo se piden las nuevas)
     LaunchedEffect(vm.ctStock) {
         val s = vm.ctStock ?: return@LaunchedEffect
-        CardTrader.resolve(vm.ctToken, s) { i, n -> thumbs = "Cargando ediciones y miniaturas $i/$n" }
+        CardTrader.resolve(vm.ctToken, s) { i, n -> thumbs = "Completando ediciones y miniaturas nuevas: $i de $n (solo la primera vez; se guardan)" }
         thumbs = null
     }
 
