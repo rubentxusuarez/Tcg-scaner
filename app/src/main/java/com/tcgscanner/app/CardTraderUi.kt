@@ -174,6 +174,7 @@ fun CtAutoPriceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     var min by remember { mutableStateOf(vm.ctMinText) }
     var under by remember { mutableStateOf(vm.ctUnderText) }
     var zero by remember { mutableStateOf(vm.ctZero) }
+    var strict by remember { mutableStateOf(vm.ctStrictLang) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Ajustes del autoprecio") },
@@ -186,6 +187,9 @@ fun CtAutoPriceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         "Todos: cualquier vendedor, como en la pestaña Envío directo.",
                     color = Muted, style = MaterialTheme.typography.bodySmall,
                 )
+                Pad(8)
+                Text("Si no hay ofertas en el idioma de tu carta", fontWeight = FontWeight.Bold)
+                ChipRow(listOf("strict" to "No tocarla", "any" to "Mirar otros idiomas"), if (strict) "strict" else "any") { strict = it == "strict" }
                 Pad(8)
                 Text("¿En qué posición quieres quedar?", fontWeight = FontWeight.Bold)
                 Text("Entre los vendedores más baratos con tu mismo idioma y estado.", color = Muted, style = MaterialTheme.typography.bodySmall)
@@ -204,7 +208,7 @@ fun CtAutoPriceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { vm.saveCtAuto(pos, min, under, zero); onDismiss() }) { Text("Guardar") } },
+        confirmButton = { TextButton(onClick = { vm.saveCtAuto(pos, min, under, zero, strict); onDismiss() }) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
@@ -674,7 +678,7 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, onDismiss: () -> 
 
     val lang = CardTrader.languageNameOf(item.language)
     val cond = CardTrader.conditionCodeOf(item.condition)
-    val comparable = offers?.let { CardTrader.comparable(it, lang, cond, vm.ctUserId, vm.ctZero) }.orEmpty()
+    val comparable = offers?.let { CardTrader.comparable(it, lang, cond, vm.ctUserId, vm.ctZero, vm.ctStrictLang) }.orEmpty()
 
     LaunchedEffect(item.id) {
         offers = try {
@@ -955,7 +959,7 @@ fun CtUploadDialog(
 @Composable
 private fun UpRow(vm: AppViewModel, it: UpItem, enabled: Boolean) {
     val e = it.entry
-    val comparable = CardTrader.comparable(it.offers, e.language, e.condition, vm.ctUserId, vm.ctZero)
+    val comparable = CardTrader.comparable(it.offers, e.language, e.condition, vm.ctUserId, vm.ctZero, vm.ctStrictLang)
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         AsyncImage(
             e.card.imageUrl, e.card.name, contentScale = ContentScale.Crop,

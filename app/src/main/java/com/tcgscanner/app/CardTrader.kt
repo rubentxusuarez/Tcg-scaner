@@ -401,11 +401,16 @@ object CardTrader {
         io { expansionOffersSync(token, expansionId, wanted) }
 
     /** Filtra las ofertas por idioma y estado (si no queda ninguna, devuelve todas). */
-    fun comparable(offers: List<Offer>, language: String, condition: String, myUserId: Long, zeroOnly: Boolean = false): List<Offer> {
+    fun comparable(
+        offers: List<Offer>, language: String, condition: String, myUserId: Long,
+        zeroOnly: Boolean = false, strictLang: Boolean = false,
+    ): List<Offer> {
         val others = offers.filter { myUserId == 0L || it.sellerId != myUserId }
             .filter { !zeroOnly || it.zero }
         val langs = languageCandidates(language).map { it.lowercase() }
-        val byLang = others.filter { it.language.isBlank() || it.language.lowercase() in langs }.ifEmpty { others }
+        val same = others.filter { it.language.isBlank() || it.language.lowercase() in langs }
+        // strictLang: sin ofertas en tu idioma no se compara con otros idiomas (la carta no se toca)
+        val byLang = if (strictLang) same else same.ifEmpty { others }
         val conds = conditionCandidates(condition)
         val byCond = byLang.filter { o -> conds.any { it == o.condition.lowercase() } }
         return byCond.ifEmpty { byLang }

@@ -73,6 +73,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** true = comparar solo con la lista de CardTrader Zero; false = con todos (envío directo). */
     var ctZero by mutableStateOf(prefs.getBoolean("ct_zero", true))
         private set
+    /** true = si no hay ofertas en el idioma de la carta, no se toca (en vez de mirar otros idiomas). */
+    var ctStrictLang by mutableStateOf(prefs.getBoolean("ct_strict_lang", true))
+        private set
     var ctUserId by mutableStateOf(prefs.getLong("ct_user", 0L))
         private set
     var showCt by mutableStateOf(false)
@@ -88,8 +91,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("ct_token", ctToken).putString("ct_account", ctAccount).apply()
     }
 
-    fun saveCtAuto(position: Int, minText: String, underText: String, zero: Boolean = ctZero) {
-        ctZero = zero; prefs.edit().putBoolean("ct_zero", zero).apply()
+    fun saveCtAuto(position: Int, minText: String, underText: String, zero: Boolean = ctZero, strictLang: Boolean = ctStrictLang) {
+        ctZero = zero; ctStrictLang = strictLang
+        prefs.edit().putBoolean("ct_zero", zero).putBoolean("ct_strict_lang", strictLang).apply()
         ctPosition = position; ctMinText = minText.trim(); ctUnderText = underText.trim()
         prefs.edit().putInt("ct_pos", position).putString("ct_min", ctMinText).putString("ct_under", ctUnderText).apply()
     }
@@ -149,7 +153,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Precio (en céntimos) para quedar en la posición elegida, según las ofertas de otros vendedores. */
     fun ctSuggest(offers: List<CardTrader.Offer>, language: String, condition: String, position: Int = ctPosition): Long? =
         CardTrader.suggest(
-            CardTrader.comparable(offers, language, condition, ctUserId, ctZero),
+            CardTrader.comparable(offers, language, condition, ctUserId, ctZero, ctStrictLang),
             position, cents(ctUnderText, 0.01), cents(ctMinText, 0.02),
         )
 
