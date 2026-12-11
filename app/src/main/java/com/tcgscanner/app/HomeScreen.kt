@@ -70,7 +70,7 @@ fun HomeScreen(vm: AppViewModel) {
                 if (vm.update != null) {
                     TextButton(onClick = { vm.updateDismissed = false }) { Text("Actualizar", color = Amber) }
                 }
-                TextButton(onClick = { vm.showCt = true }) { Text("CardTrader", color = Amber) }
+                TextButton(onClick = { vm.openCardTrader() }) { Text("CardTrader", color = Amber) }
                 IconButton(onClick = { settings = true }) { Icon(Icons.Default.Settings, "Copia y actualizaciones") }
             }
             if (!vm.autoBackupOn && vm.backupFolder == null) {

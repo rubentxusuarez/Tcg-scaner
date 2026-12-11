@@ -1,5 +1,6 @@
 package com.tcgscanner.app
 
+import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -9,6 +10,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -35,6 +37,7 @@ object CardTrader {
         val id: Long, val blueprintId: Long, val name: String, val quantity: Int,
         val priceCents: Long, val currency: String,
         val condition: String, val language: String, val foil: Boolean, val userId: Long,
+        val gameId: Long = 0L, val collector: String = "",
     )
 
     data class Offer(
@@ -46,7 +49,7 @@ object CardTrader {
 
     data class Bp(
         val id: Long, val name: String, val expansionId: Long, val scryfallId: String,
-        val cmIds: Set<Long>, val props: List<Prop>,
+        val cmIds: Set<Long>, val props: List<Prop>, val imageUrl: String = "",
     )
 
     private data class Exp(val id: Long, val gameId: Long, val code: String, val name: String)
@@ -116,6 +119,7 @@ object CardTrader {
             val props = o.optJSONObject("properties_hash")
             var lang = ""
             var foil = false
+            val cn = props?.optString("collector_number").orEmpty().takeIf { it != "null" }.orEmpty()
             props?.let { pr ->
                 pr.keys().forEach { k ->
                     if (k.endsWith("language")) lang = pr.optString(k)
@@ -128,6 +132,7 @@ object CardTrader {
                 priceCents = o.optLong("price_cents"), currency = o.optString("price_currency", "EUR"),
                 condition = props?.optString("condition").orEmpty(), language = lang, foil = foil,
                 userId = o.optLong("user_id"),
+                gameId = o.optLong("game_id"), collector = cn,
             )
         }
     }
@@ -154,8 +159,16 @@ object CardTrader {
             if (g != null && g !in map) map[g] = o.optLong("id")
         }
         gamesCache = map
+        gameNames.putAll(arr.objs().associate { it.optLong("id") to it.optString("display_name").ifBlank { it.optString("name") } })
         return map
     }
+
+    /** Nombre de cada juego de CardTrader por id (se rellena al cargar los juegos). */
+    val gameNames = ConcurrentHashMap<Long, String>()
+
+    suspend fun loadGames(token: String) = io { gameIds(token); Unit }
+
+    fun gameOf(gameId: Long): Game? = gamesCache?.entries?.firstOrNull { it.value == gameId }?.key
 
     private fun expansions(token: String): List<Exp> {
         expCache?.let { return it }
@@ -192,6 +205,7 @@ object CardTrader {
                 id = o.optLong("id"), name = o.optString("name"), expansionId = expansionId,
                 scryfallId = o.optString("scryfall_id").takeIf { it != "null" }.orEmpty(),
                 cmIds = ids, props = parseProps(o.opt("editable_properties")),
+                imageUrl = imageOf(o.opt("image_url")).ifBlank { imageOf(o.opt("image")) },
             )
         }
         bpCache[expansionId] = list
@@ -362,5 +376,111 @@ object CardTrader {
     suspend fun delete(token: String, productId: Long) = io {
         call(token, "DELETE", "/products/$productId")
         Unit
+    }
+
+    // ------------------------------------------------------------------ Edición y miniatura de tu stock
+
+    /** Edición e imagen de una carta de CardTrader (se guarda en el móvil para no volver a pedirla). */
+    data class BpInfo(val expansionId: Long, val expansion: String, val code: String, val image: String)
+
+    /** blueprint_id → edición/imagen. Es estado de Compose: la pantalla se actualiza según llegan. */
+    val meta = mutableStateMapOf<Long, BpInfo>()
+    private var infoFile: File? = null
+
+    fun init(dir: File) {
+        val f = File(dir, "ct_blueprints.json")
+        infoFile = f
+        if (!f.exists()) return
+        runCatching {
+            val o = JSONObject(f.readText())
+            o.keys().forEach { k ->
+                val v = o.optJSONObject(k) ?: return@forEach
+                meta[k.toLong()] = BpInfo(v.optLong("e"), v.optString("n"), v.optString("c"), v.optString("i"))
+            }
+        }
+    }
+
+    private fun saveInfo() {
+        val f = infoFile ?: return
+        val o = JSONObject()
+        meta.toMap().forEach { (k, v) ->
+            o.put(k.toString(), JSONObject().put("e", v.expansionId).put("n", v.expansion).put("c", v.code).put("i", v.image))
+        }
+        runCatching { f.writeText(o.toString()) }
+    }
+
+    private fun imageOf(x: Any?): String {
+        val raw = when (x) {
+            is String -> x
+            is JSONObject -> x.optJSONObject("show")?.optString("url")
+                ?: x.optJSONObject("preview")?.optString("url") ?: x.optString("url")
+            else -> ""
+        }.orEmpty().takeIf { it != "null" }.orEmpty()
+        return when {
+            raw.startsWith("//") -> "https:$raw"
+            raw.startsWith("/") -> "https://www.cardtrader.com$raw"
+            else -> raw
+        }
+    }
+
+    /** Edición de una carta preguntando al mercado (las ofertas traen la edición). */
+    private fun expansionIdOf(token: String, blueprintId: Long): Long {
+        val o = call(token, "GET", "/marketplace/products?blueprint_id=$blueprintId") as? JSONObject ?: return 0L
+        val arr = o.optJSONArray(blueprintId.toString()) ?: o.keys().asSequence().firstNotNullOfOrNull { o.optJSONArray(it) }
+        for (p in arr.objs()) {
+            val e = p.opt("expansion")
+            val id = when (e) {
+                is JSONObject -> e.optLong("id")
+                is Number -> e.toLong()
+                else -> 0L
+            }
+            if (id > 0) return id
+        }
+        return 0L
+    }
+
+    /**
+     * Completa edición e imagen de tu stock. Basta una consulta al mercado por edición: después se
+     * descarga la lista de esa edición entera y quedan resueltas todas sus cartas de golpe.
+     */
+    suspend fun resolve(token: String, items: List<StockItem>, progress: (Int, Int) -> Unit) {
+        val missing = items.map { it.blueprintId }.distinct().filter { it !in meta }
+        if (missing.isEmpty()) return
+        val exps = io { gameIds(token); expansions(token) }.associateBy { it.id }
+        var done = 0
+        for (bp in missing) {
+            done++
+            if (bp in meta) continue
+            withContext(Dispatchers.Main) { progress(done, missing.size) }
+            try {
+                val found = io {
+                    val eid = expansionIdOf(token, bp)
+                    if (eid == 0L) return@io emptyMap<Long, BpInfo>()
+                    val e = exps[eid]
+                    blueprints(token, eid).associate {
+                        it.id to BpInfo(eid, e?.name.orEmpty(), e?.code.orEmpty(), it.imageUrl)
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    if (found.isEmpty()) meta[bp] = BpInfo(0L, "", "", "")
+                    else meta.putAll(found)
+                }
+            } catch (e: CtError) {
+                if (e.message?.contains("Token") == true) break
+            } catch (e: Exception) {
+                // sin conexión o fallo puntual: se reintenta la próxima vez
+            }
+        }
+        io { saveInfo() }
+    }
+
+    /** Imagen para enseñar: la de CardTrader y, si no hay, la de Scryfall por nombre (Magic). */
+    fun imageFor(item: StockItem): String {
+        meta[item.blueprintId]?.image?.takeIf { it.isNotBlank() }?.let { return it }
+        if (gameOf(item.gameId) == Game.MTG || item.gameId == 1L) {
+            return "https://api.scryfall.com/cards/named?exact=" +
+                java.net.URLEncoder.encode(item.name, "UTF-8") + "&format=image&version=normal"
+        }
+        return ""
     }
 }

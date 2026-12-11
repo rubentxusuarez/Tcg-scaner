@@ -45,7 +45,8 @@ fun AppDialogs(vm: AppViewModel) {
     val u = vm.update
     val inc = vm.incoming
     val news = vm.whatsNew
-    if (vm.showCt) CardTraderDialog(vm) { vm.showCt = false }
+    if (vm.showCt) CtConnectDialog(vm) { vm.showCt = false }
+    if (vm.showCtAuto) CtAutoPriceDialog(vm) { vm.showCtAuto = false }
     if (inc != null) IncomingDialog(vm, inc.first, inc.second)
     else if (news != null) WhatsNewDialog(news) { vm.whatsNew = null }
     else if (u != null && !vm.updateDismissed) UpdateDialog(vm, u)
@@ -191,7 +192,7 @@ fun BackupDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 Pad(8)
                 Text("CardTrader", fontWeight = FontWeight.Bold)
                 TextButton(onClick = { vm.showCt = true; onDismiss() }) {
-                    Text(if (vm.ctToken.isBlank()) "Conectar con CardTrader" else "CardTrader: conexión, stock y autoprecio")
+                    Text(if (vm.ctToken.isBlank()) "Conectar con CardTrader" else "CardTrader: conexión (${vm.ctAccount.ifBlank { "conectado" }})")
                 }
                 Pad(8)
                 Text("Versión", fontWeight = FontWeight.Bold)

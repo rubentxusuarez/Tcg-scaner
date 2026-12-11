@@ -75,11 +75,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var showCt by mutableStateOf(false)
     var ctStock by mutableStateOf<List<CardTrader.StockItem>?>(null)
 
-    fun saveCt(token: String, position: Int, minText: String, underText: String) {
-        ctToken = token.trim(); ctPosition = position; ctMinText = minText.trim(); ctUnderText = underText.trim()
-        prefs.edit().putString("ct_token", ctToken).putInt("ct_pos", position)
-            .putString("ct_min", ctMinText).putString("ct_under", ctUnderText).apply()
+    var ctAccount by mutableStateOf(prefs.getString("ct_account", "") ?: "")
+        private set
+    var showCtAuto by mutableStateOf(false)
+
+    fun saveCtToken(token: String, account: String = ctAccount) {
+        if (token.trim() != ctToken) { ctStock = null }
+        ctToken = token.trim(); ctAccount = if (ctToken.isBlank()) "" else account
+        prefs.edit().putString("ct_token", ctToken).putString("ct_account", ctAccount).apply()
     }
+
+    fun saveCtAuto(position: Int, minText: String, underText: String) {
+        ctPosition = position; ctMinText = minText.trim(); ctUnderText = underText.trim()
+        prefs.edit().putInt("ct_pos", position).putString("ct_min", ctMinText).putString("ct_under", ctUnderText).apply()
+    }
+
+    /** Botón CardTrader: al stock si ya hay token; si no, a conectar. */
+    fun openCardTrader() { if (ctToken.isBlank()) showCt = true else open(Route.CtStock) }
 
     fun noteCtUser(id: Long) {
         if (id > 0 && id != ctUserId) { ctUserId = id; prefs.edit().putLong("ct_user", id).apply() }
@@ -146,6 +158,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var collectionTabLists by mutableStateOf(false)
 
     init {
+        CardTrader.init(app.filesDir)
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) { load() }
             apply(loaded)
