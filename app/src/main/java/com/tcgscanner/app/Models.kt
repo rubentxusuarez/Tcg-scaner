@@ -289,3 +289,25 @@ fun JSONObject.optDoubleOrNull(name: String): Double? {
         else -> null
     }
 }
+
+
+/** Registro de una importación de CSV: qué entradas se sumaron y cuántas copias, para poder deshacerla. */
+data class ImportLog(
+    val id: String, val at: Long, val binderId: String, val source: String,
+    val items: List<Pair<String, Int>>,
+) {
+    val copies get() = items.sumOf { it.second }
+
+    fun toJson() = JSONObject().put("id", id).put("at", at).put("binderId", binderId).put("source", source)
+        .put("items", JSONArray().also { a -> items.forEach { a.put(JSONObject().put("id", it.first).put("q", it.second)) } })
+
+    companion object {
+        fun fromJson(o: JSONObject): ImportLog {
+            val a = o.optJSONArray("items") ?: JSONArray()
+            val items = (0 until a.length()).mapNotNull { i ->
+                a.optJSONObject(i)?.let { it.optString("id") to it.optInt("q") }
+            }
+            return ImportLog(o.optString("id"), o.optLong("at"), o.optString("binderId"), o.optString("source"), items)
+        }
+    }
+}

@@ -267,6 +267,8 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
     val exportCt = rememberCsvExporter(vm, cardTrader = true)
     var uploadCt by remember { mutableStateOf<List<CollectionEntry>?>(null) }
     uploadCt?.let { CtUploadDialog(vm, it) { uploadCt = null } }
+    var showImports by remember { mutableStateOf(false) }
+    if (showImports) ImportHistoryDialog(vm, binderId) { showImports = false }
     val context = LocalContext.current
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && binderId != null) {
@@ -338,6 +340,8 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                                 onClick = { menu = false; exportCt(binderId, title) })
                             DropdownMenuItem(text = { Text("Subir a CardTrader") },
                                 onClick = { menu = false; uploadCt = all.toList() })
+                            DropdownMenuItem(text = { Text("Historial de importaciones") },
+                                onClick = { menu = false; showImports = true })
                             if (binderId != null) DropdownMenuItem(text = { Text("Importar CSV (Cardmarket)") },
                                 onClick = { menu = false; importer.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "*/*")) })
                             DropdownMenuItem(text = { Text(if (grid) "Ver como lista" else "Ver como cuadrícula") },

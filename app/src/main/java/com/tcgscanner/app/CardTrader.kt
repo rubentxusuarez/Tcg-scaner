@@ -63,6 +63,7 @@ object CardTrader {
             when (method) {
                 "POST" -> b.post(payload)
                 "PUT" -> b.put(payload)
+                "DELETE" -> b.delete()
                 else -> b.get()
             }
             client.newCall(b.build()).execute().use { r ->
@@ -345,6 +346,21 @@ object CardTrader {
     suspend fun setPrice(token: String, productId: Long, priceEuros: Double) = io {
         val body = JSONObject().put("price", Math.round(priceEuros * 100) / 100.0)
         call(token, "PUT", "/products/$productId", body)
+        Unit
+    }
+
+    /** Cambia el precio y/o la cantidad de un producto tuyo (null = no tocar). */
+    suspend fun update(token: String, productId: Long, priceEuros: Double?, quantity: Int?) = io {
+        val body = JSONObject()
+        priceEuros?.let { body.put("price", Math.round(it * 100) / 100.0) }
+        quantity?.let { body.put("quantity", it) }
+        call(token, "PUT", "/products/$productId", body)
+        Unit
+    }
+
+    /** Elimina el producto de tu inventario (sea cual sea su cantidad). */
+    suspend fun delete(token: String, productId: Long) = io {
+        call(token, "DELETE", "/products/$productId")
         Unit
     }
 }

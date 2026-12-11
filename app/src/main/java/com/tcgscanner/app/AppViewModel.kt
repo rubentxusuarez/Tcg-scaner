@@ -120,6 +120,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Cartas escaneadas y confirmadas que aún no se han guardado en ninguna colección o lista. */
     val pending = mutableStateListOf<CollectionEntry>()
+    /** Historial de importaciones de CSV (las últimas 30) para poder deshacerlas. */
+    val imports = mutableStateListOf<ImportLog>()
 
     var refreshing by mutableStateOf<String?>(null)
         private set
@@ -170,6 +172,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     class Data(
         val binders: List<Binder>, val collection: List<CollectionEntry>,
         val decks: List<Deck>, val pending: List<CollectionEntry>,
+        val imports: List<ImportLog> = emptyList(),
     ) {
         fun isEmpty() = collection.isEmpty() && decks.isEmpty() && pending.isEmpty() && binders.size <= 1
     }
@@ -179,6 +182,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         collection.clear(); collection.addAll(d.collection)
         decks.clear(); decks.addAll(d.decks)
         pending.clear(); pending.addAll(d.pending)
+        imports.clear(); imports.addAll(d.imports)
         if (binders.none { it.id == Binder.MAIN }) binders.add(0, Binder(Binder.MAIN, "Colección general", 0))
     }
 
@@ -189,6 +193,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return Data(
             arr("binders") { Binder.fromJson(it) }, arr("collection") { CollectionEntry.fromJson(it) },
             arr("decks") { Deck.fromJson(it) }, arr("pending") { CollectionEntry.fromJson(it) },
+            arr("imports") { ImportLog.fromJson(it) },
         )
     }
 
@@ -199,6 +204,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         o.put("collection", JSONArray().also { a -> collection.toList().forEach { a.put(it.toJson()) } })
         o.put("decks", JSONArray().also { a -> decks.toList().forEach { a.put(it.toJson()) } })
         o.put("pending", JSONArray().also { a -> pending.toList().forEach { a.put(it.toJson()) } })
+        o.put("imports", JSONArray().also { a -> imports.toList().forEach { a.put(it.toJson()) } })
         return o
     }
 
@@ -378,27 +384,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val rows = CsvImport.parse(text)
             var ok = 0
             val failed = mutableListOf<String>()
+            val added = mutableListOf<Pair<String, Int>>()
             rows.forEachIndexed { i, r ->
                 importing = "Importando ${i + 1}/${rows.size}…"
                 val card = CsvImport.resolve(r)
                 if (card == null) failed += r.name.ifBlank { r.cn }
                 else {
-                    addEntry(
-                        CollectionEntry(
-                            card, r.quantity, false, 0L, binderId, null,
-                            r.language.ifBlank { "English" }, r.condition.ifBlank { "NM" },
-                            r.signed, r.comment, r.buyPrice,
-                        )
+                    val entry = CollectionEntry(
+                        card, r.quantity, false, 0L, binderId, null,
+                        r.language.ifBlank { "English" }, r.condition.ifBlank { "NM" },
+                        r.signed, r.comment, r.buyPrice,
                     )
+                    addEntry(entry)
+                    added += entry.id to entry.quantity
                     ok++
                 }
             }
             importing = null
+            if (added.isNotEmpty()) {
+                imports.add(0, ImportLog(java.util.UUID.randomUUID().toString(), System.currentTimeMillis(), binderId, "CSV", added))
+                while (imports.size > 30) imports.removeAt(imports.lastIndex)
+                save()
+            }
             done(
-                "$ok cartas importadas" + if (failed.isEmpty()) "" else
+                "$ok cartas importadas" + (if (ok > 0) " (puedes deshacerlo en el menú ⋮ › Historial de importaciones)" else "") + if (failed.isEmpty()) "" else
                     ". No encontradas (${failed.size}): " + failed.take(5).joinToString(", ") + if (failed.size > 5) "…" else ""
             )
         }
+    }
+
+    /** Quita de la colección lo que sumó esa importación. Devuelve un resumen. */
+    fun undoImport(log: ImportLog): String {
+        var removed = 0
+        var missing = 0
+        for ((id, q) in log.items) {
+            val idx = collection.indexOfFirst { it.id == id }
+            if (idx < 0) { missing++; continue }
+            val e = collection[idx]
+            if (e.quantity <= q) collection.removeAt(idx) else collection[idx] = e.copy(quantity = e.quantity - q)
+            removed++
+        }
+        imports.remove(log)
+        save()
+        return "Importación deshecha: $removed cartas" + if (missing > 0) ". $missing ya no estaban (las habías cambiado o borrado)" else ""
     }
 
     val collections get() = binders.filter { !it.isList }

@@ -1,7 +1,9 @@
 package com.tcgscanner.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -139,6 +141,7 @@ fun CardTraderDialog(vm: AppViewModel, onDismiss: () -> Unit) {
 private class PricePlan(val item: CardTrader.StockItem, val newCents: Long)
 
 /** Tu inventario de CardTrader, con autoprecio de todas las cartas en un clic. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CardTraderStockScreen(vm: AppViewModel) {
     val scope = rememberCoroutineScope()
@@ -149,6 +152,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
     var plan by remember { mutableStateOf<List<PricePlan>?>(null) }
     var excluded by remember { mutableStateOf(setOf<Long>()) }
     var result by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<CardTrader.StockItem?>(null) }
 
     fun load() {
         scope.launch {
@@ -253,7 +257,11 @@ fun CardTraderStockScreen(vm: AppViewModel) {
             val shown = stock.filter { f.isEmpty() || f in it.name.lowercase() }
             LazyColumn(Modifier.fillMaxSize()) {
                 items(shown, key = { it.id }) { s ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth().combinedClickable(onClick = { editing = s }, onLongClick = { editing = s })
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Column(Modifier.weight(1f)) {
                             Text(s.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
@@ -267,6 +275,10 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                 }
             }
         }
+    }
+
+    editing?.let { s ->
+        CtItemDialog(vm, s) { editing = null }
     }
 
     val p = plan
@@ -471,5 +483,129 @@ private fun UpRow(vm: AppViewModel, it: UpItem, enabled: Boolean) {
                 )
             }
         }
+    }
+}
+
+
+// ===================================================================== Editar un producto del stock
+
+/** Opciones de una carta ya subida: precio, cantidad, autoprecio, ofertas del mercado y eliminar. */
+@Composable
+fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var price by remember { mutableStateOf(centsText(item.priceCents)) }
+    var qty by remember { mutableStateOf(item.quantity.toString()) }
+    var offers by remember { mutableStateOf<List<CardTrader.Offer>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    val lang = CardTrader.languageNameOf(item.language)
+    val cond = CardTrader.conditionCodeOf(item.condition)
+    val comparable = offers?.let { CardTrader.comparable(it, lang, cond, vm.ctUserId) }.orEmpty()
+
+    LaunchedEffect(item.id) {
+        try {
+            offers = CardTrader.offers(vm.ctToken, item.blueprintId, item.foil)
+        } catch (e: Exception) {
+            offers = emptyList()
+            error = e.message
+        }
+    }
+
+    fun save() {
+        val p = parseEuros(price)
+        val q = qty.trim().toIntOrNull()
+        if (p == null || q == null || q < 0) { error = "Pon un precio y una cantidad válidos"; return }
+        scope.launch {
+            busy = true; error = null
+            try {
+                CardTrader.update(vm.ctToken, item.id, p, q)
+                if (q == 0) vm.ctStock = vm.ctStock?.filter { it.id != item.id }
+                else vm.ctStock = vm.ctStock?.map { s -> if (s.id == item.id) s.copy(priceCents = Math.round(p * 100), quantity = q) else s }
+                onDismiss()
+            } catch (e: Exception) {
+                error = e.message ?: "No se pudo guardar"
+            }
+            busy = false
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    listOf(item.condition, item.language.uppercase(), if (item.foil) "Foil" else "")
+                        .filter { it.isNotBlank() }.joinToString(" · "),
+                    color = Muted, style = MaterialTheme.typography.bodySmall,
+                )
+                Pad(6)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        price, { price = it }, singleLine = true, label = { Text("Precio (€)") }, modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        qty, { qty = it }, singleLine = true, label = { Text("Cantidad") }, modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { qty = ((qty.toIntOrNull() ?: 0) - 1).coerceAtLeast(0).toString() }) { Text("− 1") }
+                    TextButton(onClick = { qty = ((qty.toIntOrNull() ?: 0) + 1).toString() }) { Text("+ 1") }
+                }
+                Text("Precios del mercado", fontWeight = FontWeight.Bold)
+                if (offers == null) Text("Mirando ofertas…", color = Muted, style = MaterialTheme.typography.bodySmall)
+                else if (comparable.isEmpty()) Text("Sin ofertas de otros vendedores", color = Muted, style = MaterialTheme.typography.bodySmall)
+                else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        comparable.take(4).forEachIndexed { i, o ->
+                            Box(
+                                Modifier.clip(RoundedCornerShape(10.dp)).background(Panel2)
+                                    .clickable { vm.ctSuggest(offers.orEmpty(), lang, cond, i + 1)?.let { c -> price = centsText(c) } }
+                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                            ) { Text("${i + 1}.º ${euros(o.priceCents)}", style = MaterialTheme.typography.labelSmall) }
+                        }
+                    }
+                    Text(
+                        "Toca una posición para ponerte justo por debajo de esa oferta.",
+                        color = Muted, style = MaterialTheme.typography.labelSmall,
+                    )
+                    TextButton(onClick = { vm.ctSuggest(offers.orEmpty(), lang, cond)?.let { c -> price = centsText(c) } }) {
+                        Text("Autoprecio (posición ${vm.ctPosition}.ª)")
+                    }
+                }
+                error?.let { Text(it, color = Down) }
+                Pad(4)
+                TextButton(enabled = !busy, onClick = { confirmDelete = true }) { Text("Eliminar de CardTrader", color = Down) }
+            }
+        },
+        confirmButton = { TextButton(enabled = !busy, onClick = { save() }) { Text(if (busy) "Guardando…" else "Guardar") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancelar") } },
+    )
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("¿Eliminar de CardTrader?") },
+            text = { Text("Se quitará ${item.name} (${item.quantity} uds.) de tu inventario de CardTrader. No se puede deshacer.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    scope.launch {
+                        busy = true; error = null
+                        try {
+                            CardTrader.delete(vm.ctToken, item.id)
+                            vm.ctStock = vm.ctStock?.filter { it.id != item.id }
+                            onDismiss()
+                        } catch (e: Exception) {
+                            error = e.message ?: "No se pudo eliminar"
+                        }
+                        busy = false
+                    }
+                }) { Text("Eliminar", color = Down) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
+        )
     }
 }
