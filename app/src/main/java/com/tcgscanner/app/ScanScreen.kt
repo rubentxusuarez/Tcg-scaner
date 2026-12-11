@@ -97,7 +97,25 @@ class ScanTracker {
     var ignoreUntil = 0L
     /** Carta recién añadida: no se vuelve a leer hasta que salga de la cámara (o aparezca otra). */
     var mustLeave = ""
+    var mustLeaveQ: ScanQuery? = null
     var absentFrames = 0
+    /** Lecturas seguidas de una carta distinta mientras la anterior debe salir. */
+    var otherKey = ""
+    var otherCount = 0
+}
+
+/**
+ * ¿Es la misma carta aunque el OCR la haya leído algo distinto al moverse el móvil?
+ * Mismo número con la misma edición o el mismo idioma (un fallo de OCR no cambia las dos cosas a la vez).
+ */
+fun sameCard(a: ScanQuery, b: ScanQuery): Boolean {
+    if (a.key == b.key) return true
+    if (a.game != b.game) return false
+    if (a is ScanQuery.ByCode && b is ScanQuery.ByCode) {
+        if (a.code == b.code) return true
+        return a.number.isNotBlank() && a.number == b.number && (a.set == b.set || a.lang == b.lang)
+    }
+    return false
 }
 
 /** Pasa fotogramas de la cámara al OCR de ML Kit, como mucho ~3 por segundo. */
@@ -194,7 +212,10 @@ private fun Scanner(vm: AppViewModel) {
     /** Tras añadir o descartar: volver a la cámara; esa carta no cuenta hasta que se retire. */
     fun resumeAfter(q: ScanQuery, added: String?) {
         tracker.mustLeave = q.key
+        tracker.mustLeaveQ = q
         tracker.absentFrames = 0
+        tracker.otherKey = ""
+        tracker.otherCount = 0
         tracker.ignoreKey = ""
         tracker.pendingKey = ""
         tracker.pendingCount = 0
@@ -207,7 +228,9 @@ private fun Scanner(vm: AppViewModel) {
     fun retry() {
         if (status is ScanStatus.Found || status is ScanStatus.Looking) return
         tracker.mustLeave = ""
+        tracker.mustLeaveQ = null
         tracker.absentFrames = 0
+        tracker.otherCount = 0
         tracker.ignoreKey = ""
         tracker.ignoreUntil = 0L
         tracker.pendingKey = ""
@@ -232,14 +255,22 @@ private fun Scanner(vm: AppViewModel) {
         val queries = Parsers.parse(game, lines)
         val found = queries.firstOrNull()
         if (tracker.mustLeave.isNotEmpty()) {
+            val prev = tracker.mustLeaveQ
             when {
-                found?.key == tracker.mustLeave -> { tracker.absentFrames = 0; return }   // sigue la misma carta
+                // Sigue la misma carta (aunque el OCR la lea un poco distinta por el movimiento): se ignora
+                found != null && prev != null && sameCard(found, prev) -> { tracker.absentFrames = 0; tracker.otherCount = 0; return }
                 found == null -> {
-                    // Dos lecturas seguidas sin esa carta: ya la han quitado
-                    if (++tracker.absentFrames < 2) return
-                    tracker.mustLeave = ""; skipped = false; return
+                    // Hace falta que la carta falte unas 2 s seguidas para considerar que la han quitado
+                    if (++tracker.absentFrames < 6) return
+                    tracker.mustLeave = ""; tracker.mustLeaveQ = null; skipped = false; return
                 }
-                else -> { tracker.mustLeave = ""; justAdded = null; skipped = false }                     // otra carta distinta
+                else -> {
+                    // Otra carta distinta: tiene que leerse 3 veces seguidas para no saltar por un fallo de OCR
+                    tracker.absentFrames = 0
+                    if (found.key == tracker.otherKey) tracker.otherCount++ else { tracker.otherKey = found.key; tracker.otherCount = 1 }
+                    if (tracker.otherCount < 3) return
+                    tracker.mustLeave = ""; tracker.mustLeaveQ = null; justAdded = null; skipped = false
+                }
             }
         }
         val q = found ?: return
