@@ -275,14 +275,94 @@ object CardTrader {
 
     private fun expansionOffersSync(token: String, expansionId: Long): Map<Long, List<Offer>> {
         expOffers[expansionId]?.let { (at, m) -> if (System.currentTimeMillis() - at < 30 * 60_000L) return m }
-        val o = call(token, "GET", "/marketplace/products?expansion_id=$expansionId") as? JSONObject ?: JSONObject()
+        // La respuesta de una edición entera puede ser enorme: se lee en streaming sin cargarla en memoria
         val out = HashMap<Long, List<Offer>>()
-        for (k in o.keys()) {
-            val bp = k.toLongOrNull() ?: continue
-            out[bp] = o.optJSONArray(k).objs().map { parseOffer(it) }.filter { it.priceCents > 0 }.sortedBy { it.priceCents }
+        var attempt = 0
+        while (true) {
+            val req = Request.Builder().url("$BASE/marketplace/products?expansion_id=$expansionId")
+                .header("Authorization", "Bearer $token").header("Accept", "application/json").get().build()
+            val retry = client.newCall(req).execute().use { r ->
+                if ((r.code == 429 || r.code == 503) && attempt < 3) {
+                    attempt++
+                    Thread.sleep(minOf(r.header("Retry-After")?.toLongOrNull() ?: 2L, 10L) * 1000)
+                    return@use true
+                }
+                if (!r.isSuccessful) throw CtError(errorText(r.code, ""))
+                val body = r.body ?: return@use false
+                android.util.JsonReader(body.charStream()).use { jr -> readExpansion(jr, out) }
+                false
+            }
+            if (!retry) break
         }
         expOffers[expansionId] = System.currentTimeMillis() to out
         return out
+    }
+
+    private fun readExpansion(jr: android.util.JsonReader, out: HashMap<Long, List<Offer>>) {
+        if (jr.peek() != android.util.JsonToken.BEGIN_OBJECT) { jr.skipValue(); return }
+        jr.beginObject()
+        while (jr.hasNext()) {
+            val bp = jr.nextName().toLongOrNull()
+            if (bp == null || jr.peek() != android.util.JsonToken.BEGIN_ARRAY) { jr.skipValue(); continue }
+            val list = ArrayList<Offer>()
+            jr.beginArray()
+            while (jr.hasNext()) readOffer(jr)?.let { list += it }
+            jr.endArray()
+            list.sortBy { it.priceCents }
+            out[bp] = list
+        }
+        jr.endObject()
+    }
+
+    /** Lee solo los campos que usamos de un producto del mercado. */
+    private fun readOffer(jr: android.util.JsonReader): Offer? {
+        if (jr.peek() != android.util.JsonToken.BEGIN_OBJECT) { jr.skipValue(); return null }
+        var cents = 0L; var qty = 0; var cond = ""; var lang = ""; var foil = false
+        var seller = ""; var sellerId = 0L; var country = ""; var zero = false
+        jr.beginObject()
+        while (jr.hasNext()) {
+            when (jr.nextName()) {
+                "price" -> if (jr.peek() == android.util.JsonToken.BEGIN_OBJECT) {
+                    jr.beginObject()
+                    while (jr.hasNext()) if (jr.nextName() == "cents" && jr.peek() == android.util.JsonToken.NUMBER) cents = jr.nextLong() else jr.skipValue()
+                    jr.endObject()
+                } else jr.skipValue()
+                "quantity" -> if (jr.peek() == android.util.JsonToken.NUMBER) qty = jr.nextInt() else jr.skipValue()
+                "properties_hash" -> if (jr.peek() == android.util.JsonToken.BEGIN_OBJECT) {
+                    jr.beginObject()
+                    while (jr.hasNext()) {
+                        val k = jr.nextName()
+                        val t = jr.peek()
+                        when {
+                            k == "condition" && t == android.util.JsonToken.STRING -> cond = jr.nextString()
+                            k.endsWith("language") && t == android.util.JsonToken.STRING -> lang = jr.nextString()
+                            k.endsWith("foil") && t == android.util.JsonToken.BOOLEAN -> foil = jr.nextBoolean()
+                            else -> jr.skipValue()
+                        }
+                    }
+                    jr.endObject()
+                } else jr.skipValue()
+                "user" -> if (jr.peek() == android.util.JsonToken.BEGIN_OBJECT) {
+                    jr.beginObject()
+                    while (jr.hasNext()) {
+                        val k = jr.nextName()
+                        val t = jr.peek()
+                        when {
+                            k == "id" && t == android.util.JsonToken.NUMBER -> sellerId = jr.nextLong()
+                            k == "username" && t == android.util.JsonToken.STRING -> seller = jr.nextString()
+                            k == "country_code" && t == android.util.JsonToken.STRING -> country = jr.nextString()
+                            k == "can_sell_via_hub" && t == android.util.JsonToken.BOOLEAN -> zero = jr.nextBoolean()
+                            else -> jr.skipValue()
+                        }
+                    }
+                    jr.endObject()
+                } else jr.skipValue()
+                else -> jr.skipValue()
+            }
+        }
+        jr.endObject()
+        if (cents <= 0) return null
+        return Offer(cents, qty, cond, lang, seller, sellerId, country, zero, foil)
     }
 
     /** Ofertas de todas las cartas de una edición (para el autoprecio masivo). */
@@ -441,6 +521,7 @@ object CardTrader {
         }
     }
 
+    @Synchronized
     private fun saveInfo() {
         val f = infoFile ?: return
         val o = JSONObject()
@@ -489,9 +570,12 @@ object CardTrader {
         if (missing.isEmpty()) return
         val exps = io { gameIds(token); expansions(token) }.associateBy { it.id }
         var done = 0
+        var sinceSave = 0
+        try {
         for (bp in missing) {
             done++
             if (bp in meta) continue
+            if (++sinceSave >= 15) { sinceSave = 0; io { saveInfo() } }
             withContext(Dispatchers.Main) { progress(done, missing.size) }
             try {
                 val found = io {
@@ -512,7 +596,10 @@ object CardTrader {
                 // sin conexión o fallo puntual: se reintenta la próxima vez
             }
         }
-        io { saveInfo() }
+        } finally {
+            // también si se sale de la pantalla a medias: lo cargado no se pierde
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { saveInfo() }
+        }
     }
 
     /** Imagen para enseñar: la de CardTrader y, si no hay, la de Scryfall por nombre (Magic). */

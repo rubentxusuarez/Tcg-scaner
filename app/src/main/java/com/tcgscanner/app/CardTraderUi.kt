@@ -254,7 +254,9 @@ fun CardTraderStockScreen(vm: AppViewModel) {
     }
 
     fun computePlan(items: List<CardTrader.StockItem>) {
-        scope.launch {
+        scope.launch(kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
+            progress = null; error = "Error al revisar precios: ${t.message ?: t.javaClass.simpleName}"
+        }) {
             val out = mutableListOf<PricePlan>()
             var noMarket = 0
             // Por edición: una consulta trae los precios de todas sus cartas
@@ -262,7 +264,8 @@ fun CardTraderStockScreen(vm: AppViewModel) {
             var n = 0
             for ((exp, list) in byExp) {
                 val expOffers = if (exp > 0) {
-                    try { CardTrader.expansionOffers(vm.ctToken, exp) } catch (e: Exception) {
+                    try { CardTrader.expansionOffers(vm.ctToken, exp) } catch (e: Throwable) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
                         if (e.message?.contains("Token") == true) break
                         null
                     }
@@ -287,7 +290,9 @@ fun CardTraderStockScreen(vm: AppViewModel) {
     }
 
     fun applyPlan(p: List<PricePlan>) {
-        scope.launch {
+        scope.launch(kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
+            progress = null; error = "Error al cambiar precios: ${t.message ?: t.javaClass.simpleName}"
+        }) {
             var done = 0
             var failed = 0
             val changed = HashMap<Long, Long>()
