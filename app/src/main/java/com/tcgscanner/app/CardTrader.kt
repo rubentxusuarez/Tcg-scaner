@@ -302,7 +302,10 @@ object CardTrader {
                 return@io same.first()
             }
         }
-        AppLog.i("cardtrader", "No encontrada: ${card.name} (${card.setCode} ${card.number}) · ${candidates.size} ediciones candidatas")
+        val hint = norm(card.setName.substringBefore(" ")).take(8)
+        val near = all.filter { hint.length >= 3 && (norm(it.name).contains(hint) || it.code.equals(card.setCode, true)) }.take(6)
+        AppLog.i("cardtrader", "No encontrada: ${card.name} (${card.setCode} ${card.number}, id ${card.apiId.take(8)}) · " +
+            "candidatas ${candidates.map { it.code + ":" + it.name }} · parecidas ${near.map { it.code + ":" + it.name }}")
         null
     }
 
