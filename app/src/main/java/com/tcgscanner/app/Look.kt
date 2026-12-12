@@ -98,7 +98,7 @@ object Look {
     }
 
     fun setFont(key: String) { fontKey = key; prefs?.edit()?.putString("font", key)?.apply() }
-    fun setDim(v: Float) { dim = v; prefs?.edit()?.putFloat("dim", v)?.apply() }
+    fun changeDim(v: Float) { dim = v; prefs?.edit()?.putFloat("dim", v)?.apply() }
 
     /** Copia la imagen elegida al almacenamiento de la app (la galería puede borrarla o moverla). */
     fun setBg(ctx: Context, tab: Tab, uri: Uri): Boolean {
@@ -194,7 +194,7 @@ fun LookDialog(onDismiss: () -> Unit) {
                 Pad(10)
                 Text("Oscurecer el fondo: ${(Look.dim * 100).toInt()} %", color = Muted, style = MaterialTheme.typography.bodySmall)
                 Slider(
-                    value = Look.dim, onValueChange = { Look.setDim(it) }, valueRange = 0f..0.9f,
+                    value = Look.dim, onValueChange = { Look.changeDim(it) }, valueRange = 0f..0.9f,
                     colors = SliderDefaults.colors(thumbColor = Accent.color, activeTrackColor = Accent.color),
                 )
             }

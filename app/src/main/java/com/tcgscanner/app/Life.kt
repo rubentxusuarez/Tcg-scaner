@@ -177,7 +177,7 @@ object LifeStore {
         prefs?.edit()?.putString("state", o.toString())?.apply()
     }
 
-    fun setPreset(key: String) {
+    fun choosePreset(key: String) {
         preset = key
         squares.clear(); squares.addAll(p.make(p.defaultCount))
         clearExtras(); save()
@@ -643,7 +643,7 @@ private fun LifeSettingsDialog(onDismiss: () -> Unit) {
                 Text("Juego", fontWeight = FontWeight.Bold, color = Accent.color)
                 Text("Cambiarlo empieza una partida nueva.", color = Muted, style = MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LIFE_PRESETS.forEach { pr -> chip(pr.name, pr.key == p.key) { if (pr.key != p.key) LifeStore.setPreset(pr.key) } }
+                    LIFE_PRESETS.forEach { pr -> chip(pr.name, pr.key == p.key) { if (pr.key != p.key) LifeStore.choosePreset(pr.key) } }
                 }
                 if (p.counts.first != p.counts.last) {
                     Pad(8)
