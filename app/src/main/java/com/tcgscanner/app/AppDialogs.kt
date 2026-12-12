@@ -49,6 +49,7 @@ fun AppDialogs(vm: AppViewModel) {
     vm.lastCrash?.let { CrashDialog(it) { vm.clearCrash() } }
     if (vm.showCt) CtConnectDialog(vm) { vm.showCt = false }
     if (vm.showLog) LogDialog { vm.showLog = false }
+    if (vm.showUploads) CtUploadHistoryDialog { vm.showUploads = false }
     if (vm.showBase) CardBaseDialog(vm) { vm.showBase = false }
     if (vm.showHelp) HelpDialog { vm.showHelp = false }
     if (vm.showAbout) AboutDialog { vm.showAbout = false }

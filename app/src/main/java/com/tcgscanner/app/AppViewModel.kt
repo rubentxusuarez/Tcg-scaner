@@ -80,6 +80,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var showCt by mutableStateOf(false)
     var showLog by mutableStateOf(false)
+    var showUploads by mutableStateOf(false)
 
     var showBase by mutableStateOf(false)
     var showHelp by mutableStateOf(false)

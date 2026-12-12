@@ -1027,6 +1027,10 @@ fun CtUploadDialog(
                         it.entry.condition, it.entry.language, it.entry.foil,
                     )
                     it.state = "uploaded"; it.message = warn
+                    CtUploadHistory.add(CtUpload(
+                        System.currentTimeMillis(), it.entry.card.name, it.entry.card.setCode, it.entry.card.number,
+                        it.entry.quantity, price, it.entry.language, it.entry.condition, it.entry.foil, warn,
+                    ))
                     ok++
                 } catch (ex: Exception) {
                     it.state = "error"; it.message = ex.message ?: "Error"; bad++
