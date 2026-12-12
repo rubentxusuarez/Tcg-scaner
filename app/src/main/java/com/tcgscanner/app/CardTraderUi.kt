@@ -1069,7 +1069,7 @@ fun CtUploadDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val all = selectable.isNotEmpty() && selectable.all { it.include }
                     TextButton(enabled = !uploading && selectable.isNotEmpty(), onClick = { selectable.forEach { it.include = !all } }) {
-                        Text(if (all) "Ninguna" else "Todas")
+                        Text(if (all) "Desmarcar todo" else "Marcar todo", maxLines = 1, softWrap = false)
                     }
                     TextButton(enabled = !uploading && readyCount > 0, onClick = { autoprice() }) { Text("Autoprecio", maxLines = 1, softWrap = false) }
                     TextButton(enabled = !uploading, onClick = { vm.showCtAuto = true }) { Text("Ajustes", maxLines = 1, softWrap = false) }
