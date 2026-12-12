@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -68,21 +69,80 @@ object PreconDecks {
     }
 }
 
+/** Resultado de leer un mazo, para comprobarlo antes de añadirlo. */
+class DeckReview(
+    val deck: PreconDecks.DeckInfo,
+    val entries: List<CollectionEntry>,
+    val missing: List<String>,
+) {
+    val cards: Int get() = entries.sumOf { it.quantity }
+    val currency: String get() = entries.firstOrNull()?.card?.currency ?: "EUR"
+    val total: Double get() = entries.sumOf { it.total }
+    val noPrice: List<CollectionEntry> get() = entries.filter { it.unitPrice == null || it.unitPrice == 0.0 }
+    val pricey: List<CollectionEntry> get() = entries.filter { (it.unitPrice ?: 0.0) >= 40.0 }
+    val duplicates: Int get() = entries.size - entries.map { it.card.key + it.foil }.distinct().size
+    val ok: Boolean get() = cards == 100 && missing.isEmpty()
+}
+
 @Composable
 fun PreconDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     var decks by remember { mutableStateOf<List<PreconDecks.DeckInfo>?>(null) }
     var filter by remember { mutableStateOf("") }
     var working by remember { mutableStateOf<String?>(null) }
+    var review by remember { mutableStateOf<DeckReview?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { decks = PreconDecks.list() }
 
+    fun load(d: PreconDecks.DeckInfo) {
+        scope.launch {
+            working = "Cargando ${d.name}…"
+            val refs = PreconDecks.refs(d)
+            if (refs.isEmpty()) { working = null; vm.message = "No se pudo leer ese mazo"; return@launch }
+            val entries = mutableListOf<CollectionEntry>()
+            val missing = mutableListOf<String>()
+            refs.forEachIndexed { i, r ->
+                working = "Buscando cartas… ${i + 1}/${refs.size}"
+                val card = PreconDecks.resolve(r)
+                if (card == null) missing += (if (r.count > 1) "${r.count}× " else "") + r.name
+                else entries += CollectionEntry(card, r.count, r.foil, 0L, "", null, "English", vm.lastCondition())
+            }
+            val rv = DeckReview(d, entries, missing)
+            AppLog.i("mazos", "${d.name}: ${rv.cards} cartas, ${missing.size} sin encontrar, total ${"%.2f".format(rv.total)}, sin precio ${rv.noPrice.size}, caras ${rv.pricey.size}")
+            working = null
+            review = rv
+        }
+    }
+
+    val rv = review
     AlertDialog(
         onDismissRequest = { if (working == null) onDismiss() },
-        title = { Text("Añadir mazo precon (Commander)") },
+        title = { Text(if (rv != null) rv.deck.name else "Añadir mazo precon (Commander)") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 if (working != null) {
                     Text(working!!, color = Amber)
+                } else if (rv != null) {
+                    Text(
+                        (if (rv.cards == 100) "✓ " else "⚠ ") + "${rv.cards} cartas (se esperan 100)",
+                        color = if (rv.cards == 100) androidx.compose.ui.graphics.Color.Unspecified else Down,
+                    )
+                    Text("Valor del mazo: " + formatPrice(rv.total, rv.currency), color = Amber)
+                    if (rv.missing.isNotEmpty()) {
+                        Text("⚠ No encontradas (${rv.missing.size}): " + rv.missing.joinToString(", "), color = Down,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                    if (rv.noPrice.isNotEmpty()) {
+                        Text("⚠ Sin precio (${rv.noPrice.size}): " + rv.noPrice.joinToString(", ") { it.card.name }.take(300),
+                            color = Down, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    if (rv.pricey.isNotEmpty()) {
+                        Text("Cartas caras, revisa que el precio sea razonable:", color = Muted, modifier = Modifier.padding(top = 6.dp))
+                        rv.pricey.sortedByDescending { it.unitPrice }.take(10).forEach {
+                            Text("• ${it.card.name} (${it.card.setCode} ${it.card.number}): " + formatPrice(it.unitPrice, it.card.currency),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (rv.ok && rv.noPrice.isEmpty()) Text("Todo correcto.", color = Muted, modifier = Modifier.padding(top = 6.dp))
                 } else {
                     OutlinedTextField(filter, { filter = it }, singleLine = true, placeholder = { Text("Buscar mazo…") },
                         modifier = Modifier.fillMaxWidth())
@@ -95,29 +155,7 @@ fun PreconDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                             val shown = list.filter { f.isEmpty() || f in it.name.lowercase() || f in it.code.lowercase() }
                             LazyColumn(Modifier.heightIn(max = 380.dp)) {
                                 items(shown.take(200)) { d ->
-                                    Column(
-                                        Modifier.fillMaxWidth().clickable {
-                                            scope.launch {
-                                                working = "Cargando ${d.name}…"
-                                                val refs = PreconDecks.refs(d)
-                                                if (refs.isEmpty()) { working = null; vm.message = "No se pudo leer ese mazo"; return@launch }
-                                                var added = 0; var missed = 0
-                                                refs.forEachIndexed { i, r ->
-                                                    working = "Añadiendo cartas… ${i + 1}/${refs.size}"
-                                                    val card = PreconDecks.resolve(r)
-                                                    if (card == null) missed++ else {
-                                                        vm.addPending(CollectionEntry(card, r.count, r.foil, 0L, "", null, "English", vm.lastCondition()))
-                                                        added += r.count
-                                                    }
-                                                }
-                                                AppLog.i("mazos", "${d.name}: $added cartas añadidas, $missed sin encontrar")
-                                                working = null
-                                                vm.message = "${d.name}: $added cartas en el lote" + if (missed > 0) " ($missed no se encontraron)" else ""
-                                                onDismiss()
-                                                vm.selectTab(Tab.SCAN)
-                                            }
-                                        }.padding(vertical = 8.dp),
-                                    ) {
+                                    Column(Modifier.fillMaxWidth().clickable { load(d) }.padding(vertical = 8.dp)) {
                                         Text(d.name, maxLines = 2)
                                         Text("${d.code} · ${d.date.take(4)}", color = Muted, style = MaterialTheme.typography.labelSmall)
                                     }
@@ -128,7 +166,19 @@ fun PreconDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 }
             }
         },
-        confirmButton = {},
-        dismissButton = { TextButton(enabled = working == null, onClick = onDismiss) { Text("Cerrar") } },
+        confirmButton = {
+            if (rv != null && working == null) TextButton(onClick = {
+                rv.entries.forEach { vm.addPending(it) }
+                AppLog.i("mazos", "${rv.deck.name}: añadidas ${rv.cards} cartas al lote")
+                vm.message = "${rv.deck.name}: ${rv.cards} cartas en el lote"
+                onDismiss()
+                vm.selectTab(Tab.SCAN)
+            }) { Text("Añadir al lote") }
+        },
+        dismissButton = {
+            TextButton(enabled = working == null, onClick = { if (review != null) review = null else onDismiss() }) {
+                Text(if (review != null) "Atrás" else "Cerrar")
+            }
+        },
     )
 }
