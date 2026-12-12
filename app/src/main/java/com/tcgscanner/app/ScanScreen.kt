@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -717,8 +718,9 @@ private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave:
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().padding(vertical = 12.dp)) {
+            Column(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 12.dp)) {
                 val pend = vm.pending.toList()
+                val tileW = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.84f).dp
                 Text(
                     "Lote escaneado · ${pend.sumOf { it.quantity }} cartas",
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
@@ -729,18 +731,19 @@ private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave:
                     color = Amber, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 )
                 if (pend.isEmpty()) Text("No queda ninguna carta.", color = Muted, modifier = Modifier.padding(16.dp))
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 LazyRow(
-                    Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp),
+                    Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(pend, key = { it.id }) { e ->
                         Surface(
-                            Modifier.width(230.dp).fillMaxHeight(),
+                            Modifier.width(tileW),
                             shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
                         ) {
                             Column(
-                                Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(8.dp),
+                                Modifier.padding(10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 AsyncImage(
@@ -782,13 +785,15 @@ private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave:
                         }
                     }
                 }
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onDismiss) { Text("Seguir escaneando") }
+                    OutlinedButton(onClick = onDismiss) { Text("Seguir") }
                     Spacer(Modifier.weight(1f))
-                    if (vm.pending.isNotEmpty()) TextButton(onClick = { toCardTrader = true }) { Text("CardTrader") }
+                    if (vm.pending.isNotEmpty()) OutlinedButton(onClick = { toCardTrader = true }) { Text("CardTrader") }
+                    Spacer(Modifier.width(8.dp))
                     Button(enabled = vm.pending.isNotEmpty(), onClick = onSave) { Text("Guardar…") }
                 }
             }
