@@ -112,12 +112,15 @@ object MtgLocal {
     }
 
     private fun remoteInfo(): Pair<String, String>? {
-        val body = CardApi.httpGet("https://api.scryfall.com/bulk-data") ?: return null
-        val arr = JSONObject(body).optJSONArray("data") ?: return null
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            if (o.optString("type") == "default_cards")
-                return o.optString("download_uri") to o.optString("updated_at")
+        // Scryfall documenta /bulk-data/default-cards (un solo objeto) y la lista /bulk-data
+        for (u in listOf("https://api.scryfall.com/bulk-data/default-cards", "https://api.scryfall.com/bulk-data")) {
+            val body = CardApi.httpGet(u) ?: continue
+            val root = try { JSONObject(body) } catch (e: Exception) { continue }
+            val items = root.optJSONArray("data")
+            val o = if (items == null) root else (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+                .firstOrNull { it.optString("type") == "default_cards" }
+            val link = o?.optString("download_uri").orEmpty()
+            if (link.startsWith("http")) return link to o!!.optString("updated_at")
         }
         return null
     }
