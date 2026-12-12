@@ -156,10 +156,13 @@ object MtgLocal {
     val savedAt: Long get() = prefs.getLong("savedAt", 0L)
     val setCount: Int get() = index?.sets?.size ?: 0
 
-    /** Descarga automática: solo con Wi-Fi/datos sin límite. */
-    suspend fun maybeUpdate(knownSets: Set<String>) {
-        if (busy || !unmetered()) return
-        sync(knownSets, manual = false)
+    fun onWifi(): Boolean = unmetered()
+
+    /** Qué falta de Magic: null = nada; -1 = la base entera; n = ediciones nuevas. */
+    fun pending(knownSets: Set<String>): Int? {
+        if (!ready) return -1
+        val n = missingSets(knownSets).size
+        return n.takeIf { it > 0 }
     }
 
     /**

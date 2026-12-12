@@ -54,6 +54,13 @@ fun AppDialogs(vm: AppViewModel) {
     if (inc != null) IncomingDialog(vm, inc.first, inc.second)
     else if (news != null) WhatsNewDialog(news) { vm.whatsNew = null }
     else if (u != null && !vm.updateDismissed) UpdateDialog(vm, u)
+    else if (vm.basePending != null) AlertDialog(
+        onDismissRequest = { vm.basePending = null },
+        title = { Text("Cartas nuevas disponibles") },
+        text = { Text(vm.basePending ?: "") },
+        confirmButton = { TextButton(onClick = { vm.basePending = null; vm.downloadCardBase() }) { Text("Descargar ahora") } },
+        dismissButton = { TextButton(onClick = { vm.basePending = null }) { Text("Más tarde") } },
+    )
     else if (vm.showWelcome) WelcomeDialog(vm)
 }
 

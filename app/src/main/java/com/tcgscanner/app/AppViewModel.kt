@@ -83,6 +83,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var showBase by mutableStateOf(false)
 
+    /** Aviso al abrir la app: hay cartas nuevas por descargar (null = nada que avisar). */
+    var basePending by mutableStateOf<String?>(null)
+    private var baseChecked = false
+
+    private fun checkBase(codes: Set<String>) {
+        if (baseChecked || codes.isEmpty()) return
+        baseChecked = true
+        viewModelScope.launch {
+            val lines = mutableListOf<String>()
+            when (val m = MtgLocal.pending(codes)) {
+                null -> {}
+                -1 -> lines += "Magic: base completa (unos 100 MB la primera vez)"
+                else -> lines += "Magic: $m ${if (m == 1) "edición nueva" else "ediciones nuevas"}"
+            }
+            GamesLocal.pending().forEach { (g, n) ->
+                lines += "${g.label}: $n ${if (n == 1) "edición" else "ediciones"} por descargar"
+            }
+            AppLog.i("base", "Comprobación al inicio: " + (if (lines.isEmpty()) "todo al día" else lines.joinToString("; ")))
+            if (lines.isNotEmpty()) {
+                basePending = lines.joinToString("\n") +
+                    (if (!MtgLocal.onWifi()) "\n\nAhora mismo estás con datos móviles." else "")
+            }
+        }
+    }
+
     /** Completa la base local: solo lo que falta. */
     fun downloadCardBase() {
         if (MtgLocal.busy || GamesLocal.busy) return
@@ -375,8 +400,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val codes = CardApi.mtgSetCodes()   // ediciones nuevas de Magic para el escáner
             if (codes.isNotEmpty()) Parsers.knownMtgSets = codes
-            MtgLocal.maybeUpdate(codes)         // base de cartas local: descarga si hay edición nueva
-            GamesLocal.maybeUpdate()
+            checkBase(codes)                    // avisa si hay cartas nuevas que descargar
         }
         val had = autoBackupOn
         autoBackupOn = AutoBackup.hasAccess(getApplication<Application>())

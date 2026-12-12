@@ -78,10 +78,17 @@ object GamesLocal {
         return index[k].orEmpty()
     }
 
-    suspend fun maybeUpdate() {
-        if (busy) return
-        if (ready && System.currentTimeMillis() - savedAt < 6L * 3600 * 1000) return
-        update()
+    /** Ediciones que todavía no están guardadas, por juego (solo mira las listas, no descarga cartas). */
+    suspend fun pending(): Map<Game, Int> = withContext(Dispatchers.IO) {
+        val out = LinkedHashMap<Game, Int>()
+        for (g in games) {
+            val sets = CardApi.sets(g)
+            if (sets.isEmpty()) continue
+            prefs.edit().putInt("total_${g.name}", sets.size).apply()
+            val n = sets.count { !file(g, it.code).exists() }
+            if (n > 0) out[g] = n
+        }
+        out
     }
 
     /** Baja solo las ediciones que faltan, y vuelve a bajar las dos más nuevas de cada juego (se completan con el tiempo). */
