@@ -396,6 +396,11 @@ private fun Scanner(vm: AppViewModel) {
                     Spacer(Modifier.width(6.dp))
                     Switch(checked = vm.autoAdd, onCheckedChange = vm::changeAutoAdd)
                 }
+                Pill {
+                    Text("Rápida", color = Color.White)
+                    Spacer(Modifier.width(6.dp))
+                    Switch(checked = vm.quickConfirm, onCheckedChange = vm::changeQuickConfirm)
+                }
                 Pill(Modifier.clickable { torch = !torch }) {
                     Text(if (torch) "Flash ON" else "Flash", color = Color.White, modifier = Modifier.padding(8.dp))
                 }
@@ -588,7 +593,10 @@ private fun ConfirmPanel(
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
                                 .background(if (i == selected) Color(0xFF4A3A14) else Color.Transparent)
-                                .clickable { selected = i }.padding(horizontal = 8.dp, vertical = 6.dp),
+                                .clickable {
+                                    selected = i
+                                    if (vm.quickConfirm) onConfirm(CollectionEntry(c, qty, foil, 0L, "", null, language, condition))
+                                }.padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(c.cmName.ifBlank { c.name }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -606,7 +614,10 @@ private fun ConfirmPanel(
                     Column(
                         Modifier.width(190.dp).clip(RoundedCornerShape(6.dp))
                             .border(2.dp, if (i == selected) Amber else Color.Transparent, RoundedCornerShape(6.dp))
-                            .clickable { selected = i }.padding(3.dp),
+                            .clickable {
+                                selected = i
+                                if (vm.quickConfirm) onConfirm(CollectionEntry(c, qty, foil, 0L, "", null, language, condition))
+                            }.padding(3.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         AsyncImage(

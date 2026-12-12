@@ -246,6 +246,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun rememberScanChoice(g: Game, lang: String, cond: String) {
         prefs.edit().putString("lang_" + g.name, lang).putString("cond", cond).apply()
     }
+    /** Confirmación rápida: tocar una versión la añade al instante. */
+    var quickConfirm by mutableStateOf(prefs.getBoolean("quickConfirm", false))
+    fun changeQuickConfirm(v: Boolean) { quickConfirm = v; prefs.edit().putBoolean("quickConfirm", v).apply() }
     fun changeAutoAdd(v: Boolean) { autoAdd = v; prefs.edit().putBoolean("autoAdd", v).apply() }
     fun changeScanBinder(id: String) { scanBinder = id; prefs.edit().putString("scanBinder", id).apply() }
 
