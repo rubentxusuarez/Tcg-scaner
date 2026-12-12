@@ -47,6 +47,7 @@ fun AppDialogs(vm: AppViewModel) {
     val news = vm.whatsNew
     vm.lastCrash?.let { CrashDialog(it) { vm.clearCrash() } }
     if (vm.showCt) CtConnectDialog(vm) { vm.showCt = false }
+    if (vm.showLog) LogDialog { vm.showLog = false }
     if (vm.showCtAuto) CtAutoPriceDialog(vm) { vm.showCtAuto = false }
     if (inc != null) IncomingDialog(vm, inc.first, inc.second)
     else if (news != null) WhatsNewDialog(news) { vm.whatsNew = null }
@@ -322,5 +323,34 @@ fun CrashDialog(text: String, onDismiss: () -> Unit) {
             }) { Text("Compartir") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+@Composable
+fun LogDialog(onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var text by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(AppLog.text()) }
+    val shown = text.lines().takeLast(200).joinToString("\n").ifBlank { "El registro está vacío." }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Registro de la app") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                Text(shown, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, AppLog.text().takeLast(60_000))
+                context.startActivity(android.content.Intent.createChooser(send, "Compartir registro"))
+            }) { Text("Compartir") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { AppLog.clear(); text = "" }) { Text("Borrar") }
+                TextButton(onClick = onDismiss) { Text("Cerrar") }
+            }
+        },
     )
 }

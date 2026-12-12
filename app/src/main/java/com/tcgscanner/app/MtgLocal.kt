@@ -152,8 +152,9 @@ object MtgLocal {
         if (busy) return@withContext
         busy = true
         status = "Buscando datos nuevos…"
+        AppLog.i("mtg", "Actualización de la base (forzada=$force)")
         try {
-            val (url, updated) = remoteInfo() ?: run { status = "Sin conexión con Scryfall: " + why.trim(); return@withContext }
+            val (url, updated) = remoteInfo() ?: run { status = "Sin conexión con Scryfall: " + why.trim(); AppLog.i("mtg", status); return@withContext }
             if (!force && ready && updated == prefs.getString("updatedAt", "")) {
                 prefs.edit().putLong("savedAt", System.currentTimeMillis()).apply()
                 status = ""
@@ -163,7 +164,9 @@ object MtgLocal {
                 status = "Ya estaba al día"
                 return@withContext
             }
+            AppLog.i("mtg", "Descargando $url")
             download(url)
+            AppLog.i("mtg", "Base guardada: $count cartas")
             index?.let { ix ->
                 if (knownSets.isNotEmpty())   // ediciones que Scryfall lista pero no trae cartas de papel (digitales...)
                     prefs.edit().putStringSet("ignored", knownSets.map { it.lowercase() }.filter { it !in ix.sets }.toSet()).apply()
@@ -172,6 +175,7 @@ object MtgLocal {
             status = ""
         } catch (e: Exception) {
             status = "Error al descargar: ${e.message ?: e.javaClass.simpleName}"
+            AppLog.i("mtg", status)
         } finally {
             busy = false
         }
@@ -201,7 +205,7 @@ object MtgLocal {
                         if (" // " in full) idx.write("$set\t${o.optString("collector_number")}\t${full.substringBefore(" // ")}\t${o.optString("released_at")}\t$off\t${bytes.size - 1}\n")
                         off += bytes.size
                         n++
-                        if (n % 2000 == 0) status = "Descargando base de cartas… $n"
+                        if (n % 2000 == 0) { status = "Descargando base de cartas… $n"; if (n % 20000 == 0) AppLog.i("mtg", "…$n cartas") }
                     }
                     reader.endArray()
                 }

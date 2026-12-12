@@ -165,6 +165,7 @@ fun CollectionScreen(vm: AppViewModel) {
                                 onClick = { menu = false; vm.showCt = true })
                             DropdownMenuItem(text = { Text("CardTrader: mi stock") },
                                 onClick = { menu = false; vm.open(Route.CtStock) })
+                            DropdownMenuItem(text = { Text("Registro de la app (logs)") }, onClick = { menu = false; vm.showLog = true })
                             DropdownMenuItem(text = { Text("Copia de seguridad y actualizaciones") },
                                 onClick = { menu = false; settings = true })
                         }

@@ -80,7 +80,7 @@ object CardTrader {
                     Thread.sleep(minOf(wait, 10L) * 1000)
                     return@use
                 }
-                if (!r.isSuccessful) throw CtError(errorText(r.code, txt))
+                if (!r.isSuccessful) { AppLog.i("cardtrader", "HTTP ${r.code} en $path"); throw CtError(errorText(r.code, txt)) }
                 return try {
                     JSONTokener(txt).nextValue() ?: JSONObject()
                 } catch (e: Exception) {

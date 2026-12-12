@@ -83,10 +83,12 @@ object GamesLocal {
                     CardApi.rawSetCards(set).forEach { all.put(it.toJson()) }
                     Thread.sleep(120)
                 }
+                if (all.length() == 0) AppLog.i("juegos", "${g.short}: sin cartas (${sets.size} ediciones)")
                 // Si falla un juego, se conserva lo que había
                 if (all.length() > 0) {
                     val tmp = File(dir, "cards_${g.name}.tmp")
                     tmp.writeText(all.toString())
+                    AppLog.i("juegos", "${g.short}: ${all.length()} cartas en ${sets.size} ediciones")
                     file(g).delete(); tmp.renameTo(file(g))
                 }
             }
@@ -95,6 +97,7 @@ object GamesLocal {
             status = ""
         } catch (e: Exception) {
             status = "Error: ${e.message ?: e.javaClass.simpleName}"
+            AppLog.i("juegos", status)
         } finally {
             busy = false
         }

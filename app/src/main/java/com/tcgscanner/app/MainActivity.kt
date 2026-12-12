@@ -158,6 +158,7 @@ class CrashLog(private val dir: java.io.File, private val next: Thread.UncaughtE
                     sw.toString().take(12000)
             )
         }
+        AppLog.i("crash", e.javaClass.simpleName + ": " + (e.message ?: ""))
         next?.uncaughtException(t, e)
     }
 }

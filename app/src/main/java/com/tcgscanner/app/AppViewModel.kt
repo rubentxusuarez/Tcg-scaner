@@ -79,6 +79,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var ctUserId by mutableStateOf(prefs.getLong("ct_user", 0L))
         private set
     var showCt by mutableStateOf(false)
+    var showLog by mutableStateOf(false)
     var ctStock by mutableStateOf<List<CardTrader.StockItem>?>(null)
 
     var ctAccount by mutableStateOf(prefs.getString("ct_account", "") ?: "")

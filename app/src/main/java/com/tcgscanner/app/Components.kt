@@ -66,6 +66,7 @@ class TcgApp : Application(), ImageLoaderFactory {
         Cardmarket.init(this)
         MtgLocal.init(this)
         GamesLocal.init(this)
+        AppLog.init(this)
     }
 
     /**

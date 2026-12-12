@@ -96,6 +96,8 @@ object CardApi {
             MtgLocal.lastMs = (System.nanoTime() - t0) / 1_000_000
             MtgLocal.lastLocal = MtgLocal.hit
         }
+        AppLog.i("escaneo", "${q.game.short} ${q.key} → ${r.size} resultado(s) en ${(System.nanoTime() - t0) / 1_000_000} ms" +
+            (if (q.game == Game.MTG) (if (MtgLocal.hit) " (base local)" else " (internet)") else ""))
         r
     }
 
