@@ -586,6 +586,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val collections get() = binders.filter { !it.isList }
     val lists get() = binders.filter { it.isList }
     fun isList(binderId: String) = binders.firstOrNull { it.id == binderId }?.isList == true
+    fun isLocked(binderId: String) = binders.firstOrNull { it.id == binderId }?.locked == true
 
     /** Entradas que cuentan para el valor de la colección (las listas no cuentan). */
     val owned get() = collection.filter { !isList(it.binderId) }
@@ -614,6 +615,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sustituye una entrada por su versión editada (idioma, estado, cantidad, precio de compra...). */
     fun updateEntry(old: CollectionEntry, new: CollectionEntry) {
+        if (new.quantity <= 0 && isLocked(old.binderId)) return
         collection.removeAll { it.id == old.id }
         if (new.quantity <= 0) { save(); return }
         val idx = collection.indexOfFirst { it.id == new.id }
@@ -672,18 +674,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val idx = collection.indexOfFirst { it.id == entry.id }
         if (idx < 0) return
         val q = collection[idx].quantity + delta
+        if (q <= 0 && isLocked(collection[idx].binderId)) return
         if (q <= 0) collection.removeAt(idx) else collection[idx] = collection[idx].copy(quantity = q)
         save()
     }
 
     fun remove(entry: CollectionEntry) {
+        if (isLocked(entry.binderId)) return
         collection.removeAll { it.id == entry.id }
         save()
     }
 
     /** Quita varias cartas de golpe (por su id de entrada). */
     fun removeEntries(ids: Set<String>) {
-        collection.removeAll { it.id in ids }
+        collection.removeAll { it.id in ids && !isLocked(it.binderId) }
         save()
     }
 
@@ -724,8 +728,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Borra la colección (sus cartas pasan a la general) o la lista (con sus cartas). */
+    fun setLocked(id: String, locked: Boolean) {
+        val i = binders.indexOfFirst { it.id == id }
+        if (i >= 0) { binders[i] = binders[i].copy(locked = locked); save() }
+    }
+
     fun deleteBinder(id: String) {
-        if (id == Binder.MAIN) return
+        if (id == Binder.MAIN || isLocked(id)) return
         if (isList(id)) collection.removeAll { it.binderId == id }
         else collection.filter { it.binderId == id }.forEach { move(it, Binder.MAIN) }
         binders.removeAll { it.id == id }

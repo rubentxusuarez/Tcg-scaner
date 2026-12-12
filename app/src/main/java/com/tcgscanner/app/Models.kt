@@ -116,14 +116,14 @@ data class Card(
 }
 
 /** Contenedor de cartas: una colección (cuenta en el valor total) o una lista (deseos, ventas, cambios...). */
-data class Binder(val id: String, val name: String, val color: Int, val isList: Boolean = false) {
-    fun toJson() = JSONObject().put("id", id).put("name", name).put("color", color).put("isList", isList)
+data class Binder(val id: String, val name: String, val color: Int, val isList: Boolean = false, val locked: Boolean = false) {
+    fun toJson() = JSONObject().put("id", id).put("name", name).put("color", color).put("isList", isList).put("locked", locked)
 
     companion object {
         const val MAIN = "main"
         fun new(name: String, color: Int, isList: Boolean) = Binder(UUID.randomUUID().toString(), name, color, isList)
         fun fromJson(o: JSONObject) =
-            Binder(o.getString("id"), o.optString("name"), o.optInt("color"), o.optBoolean("isList", false))
+            Binder(o.getString("id"), o.optString("name"), o.optInt("color"), o.optBoolean("isList", false), o.optBoolean("locked", false))
     }
 }
 

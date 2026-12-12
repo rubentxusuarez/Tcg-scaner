@@ -191,7 +191,7 @@ fun CollectionScreen(vm: AppViewModel) {
             }
             items(shown, key = { it.id }) { b ->
                 val entries = vm.collection.filter { it.binderId == b.id }
-                BinderRow(b, entries, onColor = { vm.recolorBinder(b.id, it) }) { vm.open(Route.BinderView(b.id)) }
+                BinderRow(if (b.locked) b.copy(name = "🔒 " + b.name) else b, entries, onColor = { vm.recolorBinder(b.id, it) }) { vm.open(Route.BinderView(b.id)) }
                 Pad(8)
             }
         }
@@ -274,7 +274,7 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
     val export = rememberCsvExporter(vm)
     val exportCt = rememberCsvExporter(vm, cardTrader = true)
     var uploadCt by remember { mutableStateOf<List<CollectionEntry>?>(null) }
-    uploadCt?.let { CtUploadDialog(vm, it) { uploadCt = null } }
+    uploadCt?.let { up -> CtUploadDialog(vm, up, onUploaded = { done -> vm.removeEntries(done.map { it.id }.toSet()) }) { uploadCt = null } }
     var showImports by remember { mutableStateOf(false) }
     if (showImports) ImportHistoryDialog(vm, binderId) { showImports = false }
     val context = LocalContext.current
@@ -293,6 +293,7 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
         if (selected.any { id -> all.none { it.id == id } }) selected.removeAll { id -> all.none { it.id == id } }
     }
     val isList = binderId != null && vm.isList(binderId)
+    val locked = binderId != null && vm.isLocked(binderId)
     val title = if (binderId == null) "Todas mis cartas" else vm.binderName(binderId)
     val v = valueOf(all)
 
@@ -325,14 +326,14 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                                 }
                             }
                         }
-                        TextButton(onClick = { confirmRemove = true }) { Text("Quitar", color = Down) }
+                        if (sel.none { vm.isLocked(it.binderId) }) TextButton(onClick = { confirmRemove = true }) { Text("Quitar", color = Down) }
                         IconButton(onClick = {
                             Share.csv(context, title, vm.csvFor(sel), "Cartas de «$title» desde TCG Lens: ábrelo con la app para importarlo.")
                         }) { Icon(androidx.compose.material.icons.Icons.Default.Share, "Compartir") }
                     },
                 )
             } else TopBar(
-                title, subtitle = (if (isList) "Lista · " else "") + "${all.sumOf { it.quantity }} cartas · ${formatPrice(v.now, v.currency)}",
+                (if (locked) "🔒 " else "") + title, subtitle = (if (isList) "Lista · " else "") + "${all.sumOf { it.quantity }} cartas · ${formatPrice(v.now, v.currency)}",
                 onBack = { vm.back() },
                 actions = {
                     Box {
@@ -346,8 +347,14 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                                 onClick = { menu = false; export(binderId, title) })
                             DropdownMenuItem(text = { Text("Exportar CSV (CardTrader)") },
                                 onClick = { menu = false; exportCt(binderId, title) })
-                            DropdownMenuItem(text = { Text("Subir a CardTrader") },
-                                onClick = { menu = false; uploadCt = all.toList() })
+                            DropdownMenuItem(text = { Text(if (locked) "Subir a CardTrader (con candado)" else "Subir a CardTrader") },
+                                enabled = !locked,
+                                onClick = {
+                                    menu = false
+                                    val up = all.filter { !vm.isLocked(it.binderId) }
+                                    if (up.isEmpty()) Toast.makeText(context, "Todas están bloqueadas con candado", Toast.LENGTH_SHORT).show()
+                                    else uploadCt = up
+                                })
                             DropdownMenuItem(text = { Text("Historial de importaciones") },
                                 onClick = { menu = false; showImports = true })
                             if (binderId != null) DropdownMenuItem(text = { Text("Importar CSV (Cardmarket)") },
@@ -359,7 +366,10 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                             if (binderId != null) {
                                 DropdownMenuItem(text = { Text("Renombrar") }, onClick = { menu = false; rename = true })
                                 DropdownMenuItem(text = { Text("Cambiar color") }, onClick = { menu = false; recolor = true })
-                                if (binderId != Binder.MAIN) {
+                                DropdownMenuItem(
+                                    text = { Text(if (locked) "🔓 Quitar candado" else "🔒 Poner candado (no borrar ni subir)") },
+                                    onClick = { menu = false; vm.setLocked(binderId, !locked) })
+                                if (binderId != Binder.MAIN && !locked) {
                                     DropdownMenuItem(text = { Text(if (isList) "Eliminar lista" else "Eliminar colección") },
                                         onClick = { menu = false; confirmDelete = true })
                                 }
@@ -615,7 +625,7 @@ fun EntryEditDialog(
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { onSave(e.copy(quantity = 0)) }) { Text("Eliminar", color = Down) }
+                if (!vm.isLocked(e.binderId)) TextButton(onClick = { onSave(e.copy(quantity = 0)) }) { Text("Eliminar", color = Down) }
                 TextButton(onClick = onDismiss) { Text("Cancelar") }
             }
         },
