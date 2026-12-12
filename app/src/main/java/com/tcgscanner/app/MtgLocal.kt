@@ -126,9 +126,16 @@ object MtgLocal {
                     val items = root.optJSONArray("data")
                     val o = if (items == null) root else (0 until items.length()).mapNotNull { items.optJSONObject(it) }
                         .firstOrNull { it.optString("type") == "default_cards" }
-                    val link = o?.optString("download_uri").orEmpty()
+                    var link = o?.optString("download_uri").orEmpty()
+                    if (!link.startsWith("http") && o != null) {
+                        // Por si Scryfall cambia el nombre del campo: cualquier texto que sea un enlace al fichero
+                        val ks = o.keys().asSequence().toList()
+                        link = ks.map { o.optString(it) }.firstOrNull { it.startsWith("http") && it.contains(".json") }.orEmpty()
+                        if (link.isBlank()) why += "campos: ${ks.joinToString(",")} · " +
+                            ks.joinToString(" ") { k -> k + "=" + o.optString(k).take(40) } + " "
+                    }
                     if (link.startsWith("http")) return link to o!!.optString("updated_at")
-                    why += "sin enlace: " + body.take(80).replace("\n", " ") + " "
+                    if (o == null) why += "sin default_cards en la lista "
                 }
             } catch (e: Exception) {
                 why += (e.message ?: e.javaClass.simpleName).take(60) + " "
@@ -137,14 +144,116 @@ object MtgLocal {
         return null
     }
 
-    /** Descarga automática: solo con Wi-Fi/datos sin límite, sin base, base vieja o edición nueva. */
+    private fun ignoredSets(): Set<String> = prefs.getStringSet("ignored", emptySet()) ?: emptySet()
+
+    /** Ediciones que Scryfall lista y la base local todavía no tiene. */
+    fun missingSets(knownSets: Set<String>): List<String> {
+        val ix = index ?: return emptyList()
+        val ign = ignoredSets()
+        return knownSets.map { it.lowercase() }.filter { it !in ix.sets && it !in ign }
+    }
+
+    val savedAt: Long get() = prefs.getLong("savedAt", 0L)
+    val setCount: Int get() = index?.sets?.size ?: 0
+
+    /** Descarga automática: solo con Wi-Fi/datos sin límite. */
     suspend fun maybeUpdate(knownSets: Set<String>) {
         if (busy || !unmetered()) return
-        val old = (System.currentTimeMillis() - prefs.getLong("savedAt", 0L)) > 7L * 24 * 3600 * 1000
-        val ignored = prefs.getStringSet("ignored", emptySet()) ?: emptySet()
-        val missing = index?.let { ix -> knownSets.any { it.lowercase() !in ix.sets && it.lowercase() !in ignored } } ?: true
-        if (ready && !old && !missing) return
-        update(force = false, knownSets = knownSets)
+        sync(knownSets, manual = false)
+    }
+
+    /**
+     * Completa lo que falta: sin base → todo; con base → solo las ediciones nuevas (o todo otra vez si faltan muchas,
+     * o si tiene más de 7 días y es automático, para refrescar precios).
+     */
+    suspend fun sync(knownSets: Set<String>, manual: Boolean) {
+        if (busy) return
+        if (!ready) { update(force = true, knownSets = knownSets); return }
+        val miss = missingSets(knownSets)
+        val old = (System.currentTimeMillis() - savedAt) > 7L * 24 * 3600 * 1000
+        when {
+            miss.isNotEmpty() && miss.size <= 30 -> addMissing(miss)
+            miss.isNotEmpty() || (!manual && old) -> update(force = false, knownSets = knownSets)
+            manual -> status = "Magic: nada nuevo que descargar"
+        }
+    }
+
+    private suspend fun addMissing(codes: List<String>) = withContext(Dispatchers.IO) {
+        if (busy) return@withContext
+        busy = true
+        AppLog.i("mtg", "Completando ${codes.size} ediciones: ${codes.joinToString(",")}")
+        try {
+            var added = 0
+            val noCards = mutableSetOf<String>()
+            var off = cardsFile.length()
+            java.io.FileOutputStream(cardsFile, true).buffered().use { out ->
+                java.io.FileWriter(indexFile, true).buffered().use { idx ->
+                    codes.forEachIndexed { i, code ->
+                        status = "Magic: edición nueva ${code.uppercase()} (${i + 1}/${codes.size})"
+                        var url: String? = "https://api.scryfall.com/cards/search?q=${java.net.URLEncoder.encode("e:$code", "UTF-8")}&unique=prints&order=set"
+                        var got = 0
+                        while (url != null) {
+                            val body = CardApi.httpGet(url!!)
+                            if (body == null) { url = null; continue }
+                            val root = JSONObject(body)
+                            val data = root.optJSONArray("data")
+                            for (k in 0 until (data?.length() ?: 0)) {
+                                val o = trim(data!!.getJSONObject(k), KEEP, true)
+                                if (o.optBoolean("digital") || o.optString("layout") == "art_series" || !o.has("collector_number")) continue
+                                off += emit(out, idx, off, o); got++
+                            }
+                            url = if (root.optBoolean("has_more")) root.optString("next_page").takeIf { it.startsWith("http") } else null
+                            if (url != null) Thread.sleep(110)
+                        }
+                        if (got == 0) noCards += code else added += got
+                        Thread.sleep(110)
+                    }
+                }
+            }
+            if (noCards.isNotEmpty())
+                prefs.edit().putStringSet("ignored", ignoredSets() + noCards).apply()
+            load()
+            prefs.edit().putLong("savedAt", System.currentTimeMillis()).apply()
+            AppLog.i("mtg", "Añadidas $added cartas (${noCards.size} ediciones sin cartas de papel)")
+            status = if (added > 0) "Magic: añadidas $added cartas" else "Magic: nada nuevo que descargar"
+        } catch (e: Exception) {
+            status = "Error al completar Magic: ${e.message ?: e.javaClass.simpleName}"
+            AppLog.i("mtg", status)
+        } finally {
+            busy = false
+        }
+    }
+
+    private fun emit(out: java.io.OutputStream, idx: java.io.Writer, off: Long, o: JSONObject): Int {
+        val bytes = (o.toString() + "\n").toByteArray(Charsets.UTF_8)
+        out.write(bytes)
+        val set = o.optString("set").lowercase()
+        val full = o.optString("name").lowercase()
+        val num = o.optString("collector_number")
+        val rel = o.optString("released_at")
+        idx.write("$set\t$num\t$full\t$rel\t$off\t${bytes.size - 1}\n")
+        // Cartas de dos caras: también se encuentran por la cara frontal
+        if (" // " in full) idx.write("$set\t$num\t${full.substringBefore(" // ")}\t$rel\t$off\t${bytes.size - 1}\n")
+        return bytes.size
+    }
+
+    private fun trimImages(o: JSONObject): JSONObject? {
+        val im = o.optJSONObject("image_uris") ?: return null
+        val r = JSONObject()
+        for (k in listOf("normal", "art_crop")) im.optString(k).takeIf { it.isNotBlank() }?.let { r.put(k, it) }
+        return r
+    }
+
+    private fun trim(o: JSONObject, keep: Set<String>, top: Boolean): JSONObject {
+        val r = JSONObject()
+        for (k in keep) if (o.has(k) && !o.isNull(k)) r.put(k, o.get(k))
+        trimImages(o)?.let { r.put("image_uris", it) }
+        if (top) o.optJSONArray("card_faces")?.let { fa ->
+            val arr = JSONArray()
+            for (i in 0 until fa.length()) arr.put(trim(fa.getJSONObject(i), FACE_KEEP, false))
+            r.put("card_faces", arr)
+        }
+        return r
     }
 
     /** force = desde el botón: descarga aunque Scryfall no tenga datos nuevos. */
@@ -196,14 +305,7 @@ object MtgLocal {
                     while (reader.hasNext()) {
                         val o = readCard(reader, KEEP, true)
                         if (o.optBoolean("digital") || o.optString("layout") == "art_series" || !o.has("collector_number")) continue
-                        val bytes = (o.toString() + "\n").toByteArray(Charsets.UTF_8)
-                        out.write(bytes)
-                        val set = o.optString("set").lowercase()
-                        val full = o.optString("name").lowercase()
-                        idx.write("$set\t${o.optString("collector_number")}\t$full\t${o.optString("released_at")}\t$off\t${bytes.size - 1}\n")
-                        // Cartas de dos caras: también se encuentran por la cara frontal
-                        if (" // " in full) idx.write("$set\t${o.optString("collector_number")}\t${full.substringBefore(" // ")}\t${o.optString("released_at")}\t$off\t${bytes.size - 1}\n")
-                        off += bytes.size
+                        off += emit(out, idx, off, o)
                         n++
                         if (n % 2000 == 0) { status = "Descargando base de cartas… $n"; if (n % 20000 == 0) AppLog.i("mtg", "…$n cartas") }
                     }
