@@ -1,4 +1,6 @@
-# TCG Scanner
+# TCG Lens
+
+**Creado por Rubén (Rubentxu)** · rubentxusuarez@gmail.com · © 2026 · Todos los derechos reservados (ver [LICENSE](LICENSE)).
 
 App Android para escanear cartas de TCG con la cámara, al estilo de ManaBox.
 
@@ -26,9 +28,15 @@ Juegos soportados:
 Cada vez que se sube un cambio a `main`, GitHub Actions compila el APK:
 
 1. Ve a la pestaña **Releases** del repositorio (o **Actions → último build → Artifacts**).
-2. Descarga `TCGScanner.apk` en el móvil.
+2. Descarga `TCGLens.apk` en el móvil.
 3. Ábrelo y permite "instalar apps de origen desconocido" si lo pide.
 
 ## Compilar en local
 
 Abre el proyecto con Android Studio (JDK 17) y ejecuta `assembleDebug`.
+
+## Autoría y licencia
+
+TCG Lens es un proyecto personal de Rubén (Rubentxu). El código se publica para consulta y para las actualizaciones automáticas de la app; no se permite copiarlo, modificarlo ni redistribuirlo sin permiso del autor. Más detalles en [LICENSE](LICENSE).
+
+No afiliado a Wizards of the Coast, Bandai, Ravensburger, Riot Games, Cardmarket ni CardTrader.
