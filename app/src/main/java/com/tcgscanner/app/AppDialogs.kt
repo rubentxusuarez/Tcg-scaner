@@ -51,6 +51,7 @@ fun AppDialogs(vm: AppViewModel) {
     if (vm.showLog) LogDialog { vm.showLog = false }
     if (vm.showBase) CardBaseDialog(vm) { vm.showBase = false }
     if (vm.showHelp) HelpDialog { vm.showHelp = false }
+    if (vm.showAbout) AboutDialog { vm.showAbout = false }
     if (vm.showPrecon) PreconDialog(vm) { vm.showPrecon = false }
     if (vm.showCtAuto) CtAutoPriceDialog(vm) { vm.showCtAuto = false }
     if (inc != null) IncomingDialog(vm, inc.first, inc.second)
@@ -463,6 +464,51 @@ fun HelpDialog(onDismiss: () -> Unit) {
                     Pad(2)
                     Text(body, style = MaterialTheme.typography.bodyMedium)
                 }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+@Composable
+fun AboutDialog(onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun open(i: android.content.Intent) { try { context.startActivity(i) } catch (_: Exception) {} }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Acerca de TCG Lens") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("TCG Lens", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Amber)
+                Text("Escáner y gestor de cartas de Magic, One Piece, Lorcana y Riftbound.", color = Muted)
+                Pad(12)
+                Text("Versión", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text(BuildConfig.VERSION_NAME)
+                Pad(10)
+                Text("Creador", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("Rubén (Rubentxu)")
+                Pad(10)
+                Text("Contacto", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                TextButton(onClick = {
+                    open(android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:rubentxusuarez@gmail.com"))
+                        .putExtra(android.content.Intent.EXTRA_SUBJECT, "TCG Lens"))
+                }) { Text("rubentxusuarez@gmail.com") }
+                Text("Código y novedades", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                TextButton(onClick = {
+                    open(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/rubentxusuarez/Tcg-scaner")))
+                }) { Text("github.com/rubentxusuarez/Tcg-scaner") }
+                Pad(10)
+                Text("Datos de cartas y precios", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("Scryfall, MTGJSON, Cardmarket, CardTrader, Lorcast, Riftcodex y optcgapi.", style = MaterialTheme.typography.bodySmall)
+                Pad(10)
+                Text(
+                    "TCG Lens es un proyecto personal no oficial. No está afiliado ni respaldado por Wizards of the Coast, " +
+                        "Bandai, Ravensburger, Riot Games, Cardmarket ni CardTrader. Los nombres e imágenes de las cartas " +
+                        "pertenecen a sus respectivos propietarios.",
+                    color = Muted, style = MaterialTheme.typography.bodySmall,
+                )
+                Pad(12)
+                Text("© 2026 Rubén (Rubentxu). Todos los derechos reservados.", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },

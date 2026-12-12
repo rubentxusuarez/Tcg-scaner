@@ -93,6 +93,8 @@ fun HomeScreen(vm: AppViewModel) {
                             onClick = { gear = false; vm.showHelp = true })
                         DropdownMenuItem(text = { Text("Registro de la app (logs)") },
                             onClick = { gear = false; vm.showLog = true })
+                        DropdownMenuItem(text = { Text("Acerca de") },
+                            onClick = { gear = false; vm.showAbout = true })
                     }
                 }
             }
