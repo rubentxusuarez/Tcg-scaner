@@ -380,6 +380,19 @@ private fun Scanner(vm: AppViewModel) {
                 }
             }
 
+            if (vm.game == Game.MTG) {
+                val txt = when {
+                    MtgLocal.busy -> "⬇ " + MtgLocal.status.ifBlank { "Descargando base…" }
+                    !MtgLocal.ready -> "Base local no descargada (Colección ⋮)"
+                    MtgLocal.lastMs < 0 -> "⚡ Base local: ${MtgLocal.count} cartas"
+                    MtgLocal.lastLocal -> "⚡ Base local · última carta ${MtgLocal.lastMs} ms"
+                    else -> "☁ Internet · última carta ${MtgLocal.lastMs} ms"
+                }
+                Pill(Modifier.align(Alignment.TopCenter).padding(top = 64.dp)) {
+                    Text(txt, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                }
+            }
+
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 when (val st = status) {
                     is ScanStatus.Found -> if (st.added) {
@@ -650,14 +663,14 @@ private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave:
         text = {
           Column {
             if (vm.pending.isEmpty()) Text("No queda ninguna carta.", color = Muted)
-            LazyColumn(Modifier.heightIn(max = 400.dp)) {
+            LazyColumn(Modifier.heightIn(max = 520.dp)) {
                 items(vm.pending.toList(), key = { it.id }) { e ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { editing = e }.padding(vertical = 4.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { editing = e }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AsyncImage(e.card.imageUrl, null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.width(38.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp)))
+                            modifier = Modifier.width(76.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp)))
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
                             Text(e.card.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
@@ -706,14 +719,14 @@ fun SaveScanDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave: (Binder) -> 
         title = { Text("Guardar ${vm.pending.sumOf { it.quantity }} cartas") },
         text = {
             Column {
-                LazyColumn(Modifier.heightIn(max = 220.dp)) {
+                LazyColumn(Modifier.heightIn(max = 300.dp)) {
                     items(vm.pending.toList(), key = { it.id }) { e ->
                         Row(
                             Modifier.fillMaxWidth().clickable { editing = e }.padding(vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             AsyncImage(e.card.imageUrl, null, contentScale = ContentScale.Crop,
-                                modifier = Modifier.width(30.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp)))
+                                modifier = Modifier.width(56.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp)))
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(e.card.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)

@@ -88,7 +88,16 @@ object CardApi {
     // ================================================================ Público
 
     /** Resuelve lo que ha leído el escáner. Lista vacía = no encontrada. */
-    suspend fun lookup(q: ScanQuery): List<Card> = io(emptyList()) { cm(lookupBlocking(q)) }
+    suspend fun lookup(q: ScanQuery): List<Card> = io(emptyList()) {
+        val t0 = System.nanoTime()
+        MtgLocal.hit = false
+        val r = cm(lookupBlocking(q))
+        if (r.isNotEmpty() && r.first().game == Game.MTG) {
+            MtgLocal.lastMs = (System.nanoTime() - t0) / 1_000_000
+            MtgLocal.lastLocal = MtgLocal.hit
+        }
+        r
+    }
 
     private fun lookupBlocking(q: ScanQuery): List<Card> = when (q) {
         is ScanQuery.ByCode -> when (q.game) {

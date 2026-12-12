@@ -37,6 +37,11 @@ object MtgLocal {
     private class Entry(val off: Long, val len: Int, val released: String)
     private class Index(val byCode: HashMap<String, Entry>, val byName: HashMap<String, MutableList<Entry>>, val sets: Set<String>)
 
+    /** Último escaneo: cuánto tardó y si salió de la base local. */
+    var lastMs by mutableStateOf(-1L)
+    var lastLocal by mutableStateOf(false)
+    @Volatile var hit = false
+
     @Volatile private var index: Index? = null
     val ready: Boolean get() = index != null
 
@@ -85,14 +90,14 @@ object MtgLocal {
     fun byCode(set: String, number: String): Card? {
         val ix = index ?: return null
         val e = ix.byCode[set.lowercase() + "|" + number] ?: return null
-        return read(e)
+        return read(e)?.also { hit = true }
     }
 
     /** Coincidencia exacta de nombre (inglés). La impresión más reciente. */
     fun byName(name: String): Card? {
         val ix = index ?: return null
         val list = ix.byName[name.trim().lowercase()] ?: return null
-        return list.maxByOrNull { it.released }?.let { read(it) }
+        return list.maxByOrNull { it.released }?.let { read(it) }?.also { hit = true }
     }
 
     // ------------------------------------------------------------ Descarga
