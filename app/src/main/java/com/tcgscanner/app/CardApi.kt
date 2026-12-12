@@ -102,9 +102,10 @@ object CardApi {
     private fun lookupBlocking(q: ScanQuery): List<Card> = when (q) {
         is ScanQuery.ByCode -> when (q.game) {
             Game.MTG -> mtgByCode(q.set, q.number, q.lang)
-            Game.ONE_PIECE -> if (q.code == DON_CODE) Cardmarket.donCards() else onePieceByCode(q.code)
-            Game.LORCANA -> lorcanaByCode(q.set, q.number)
-            Game.RIFTBOUND -> riftboundByCode(q.code)
+            Game.ONE_PIECE -> if (q.code == DON_CODE) Cardmarket.donCards()
+                else GamesLocal.byCode(Game.ONE_PIECE, q.code).ifEmpty { onePieceByCode(q.code) }
+            Game.LORCANA -> GamesLocal.byCode(Game.LORCANA, q.number, q.set).ifEmpty { lorcanaByCode(q.set, q.number) }
+            Game.RIFTBOUND -> GamesLocal.byCode(Game.RIFTBOUND, q.code).ifEmpty { riftboundByCode(q.code) }
             Game.DBFW -> dbfwByCode(q.code)
         }
         is ScanQuery.ByName -> searchByName(q.game, q.name, fuzzy = true)
@@ -125,6 +126,17 @@ object CardApi {
             Game.LORCANA -> lorcanaSets()
             Game.RIFTBOUND -> riftboundSets()
             Game.DBFW -> emptyList()
+        }
+    }
+
+    /** Cartas de una edición tal cual vienen de la API (sin datos de Cardmarket), para la base local. */
+    suspend fun rawSetCards(set: SetInfo): List<Card> = io(emptyList()) {
+        when (set.game) {
+            Game.ONE_PIECE -> onePieceSetCards(set.code)
+            Game.LORCANA -> (getJson("https://api.lorcast.com/v0/sets/${enc(set.code)}/cards") as? JSONArray)
+                .objects().map { lorcanaCard(it) }
+            Game.RIFTBOUND -> riftboundPaged("https://api.riftcodex.com/cards?set_id=${enc(set.code)}&sort=collector_number&size=100", 6)
+            else -> emptyList()
         }
     }
 

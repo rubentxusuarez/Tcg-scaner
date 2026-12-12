@@ -137,14 +137,18 @@ fun CollectionScreen(vm: AppViewModel) {
                             DropdownMenuItem(
                                 text = { Text(when {
                                     MtgLocal.busy -> MtgLocal.status.ifBlank { "Descargando…" }
-                                    MtgLocal.ready -> "Base de cartas Magic: ${MtgLocal.count} cartas · actualizar"
-                                    else -> "Descargar base de cartas Magic (escaneo rápido)"
+                                    GamesLocal.busy -> GamesLocal.status.ifBlank { "Descargando…" }
+                                    MtgLocal.ready -> "Base de cartas: ${MtgLocal.count + GamesLocal.count} cartas · actualizar"
+                                    else -> "Descargar base de cartas de todos los juegos (escaneo rápido)"
                                 }) },
                                 onClick = {
                                     menu = false
-                                    if (!MtgLocal.busy) vm.viewModelScope.launch {
+                                    if (!MtgLocal.busy && !GamesLocal.busy) vm.viewModelScope.launch {
+                                        vm.message = "Descargando base de cartas… puede tardar unos minutos"
+                                        GamesLocal.update()
                                         MtgLocal.update(force = true)
-                                        vm.message = MtgLocal.status.ifBlank { "Base de cartas Magic actualizada (${MtgLocal.count} cartas)" }
+                                        vm.message = MtgLocal.status.ifBlank { GamesLocal.status }
+                                            .ifBlank { "Base de cartas actualizada (${MtgLocal.count + GamesLocal.count} cartas)" }
                                     }
                                 })
                             DropdownMenuItem(
