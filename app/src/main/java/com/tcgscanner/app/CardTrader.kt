@@ -82,7 +82,9 @@ object CardTrader {
                 }
                 if (!r.isSuccessful) { AppLog.i("cardtrader", "HTTP ${r.code} en $path"); throw CtError(errorText(r.code, txt)) }
                 return try {
-                    JSONTokener(txt).nextValue() ?: JSONObject()
+                    val v = JSONTokener(txt).nextValue() ?: JSONObject()
+                    // Algunas rutas (p. ej. /games) envuelven la lista en {"array":[...]}
+                    if (v is JSONObject && v.length() == 1 && v.optJSONArray("array") != null) v.getJSONArray("array") else v
                 } catch (e: Exception) {
                     JSONObject()
                 }
@@ -265,8 +267,12 @@ object CardTrader {
 
     /** Busca la carta de la app en el catálogo de CardTrader (por Scryfall, Cardmarket o nombre). */
     suspend fun blueprint(token: String, card: Card): Bp? = io {
-        val gid = gameIds(token)[card.game] ?: return@io null
+        val gid = gameIds(token)[card.game] ?: run {
+            AppLog.i("cardtrader", "Sin id de juego para ${card.game}: CardTrader devolvió ${gameIds(token).size} juegos")
+            return@io null
+        }
         val all = expansions(token).filter { it.gameId == gid }
+        if (all.isEmpty()) AppLog.i("cardtrader", "Sin ediciones para el juego $gid (de ${expansions(token).size} en total)")
         var candidates: List<Exp> = emptyList()
         if (card.game == Game.MTG) candidates = all.filter { it.code.equals(card.setCode, true) }
         if (candidates.isEmpty()) candidates = all.filter { norm(it.name) == norm(card.setName) && card.setName.isNotBlank() }
