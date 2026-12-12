@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -395,6 +396,8 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
                 contentAlignment = Alignment.CenterEnd,
             ) { Text("+", fontSize = 40.sp, color = Ink, modifier = Modifier.padding(end = 18.dp)) }
         }
+        // Eliminado (vida 0, 10 de veneno o 21 de comandante): el cuadrado se apaga, pero se puede seguir corrigiendo
+        if (dead) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
         // Nombre (tocar para personalizar)
         Box(
             Modifier.align(Alignment.TopCenter).padding(top = 10.dp).clip(RoundedCornerShape(12.dp))
@@ -407,7 +410,15 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
             )
             Text(
                 "${sq.value}", fontSize = big, lineHeight = big, fontWeight = FontWeight.Bold,
-                color = if (dead) Color(0xFFB71C1C) else Ink,
+                color = if (dead) Color.White.copy(alpha = 0.75f) else Ink,
+            )
+            if (dead) Text(
+                when {
+                    sq.poison >= 10 -> "💀 Eliminado por veneno"
+                    sq.cmd.any { it >= 21 } -> "💀 Eliminado por comandante"
+                    else -> "💀 Eliminado"
+                },
+                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
             )
             if (sq.goal > 0) Text(if (won) "¡Llega a ${sq.goal}!" else "de ${sq.goal}", color = Ink.copy(alpha = 0.7f), fontSize = 14.sp)
             if (hasEdge) Box(
@@ -416,17 +427,50 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
             ) { Text("⚡ EDGE", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 22.sp) }
         }
         if (p.magic) {
-            Row(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MiniCell("☠ ${sq.poison}", Color.White.copy(alpha = 0.55f), sq.poison >= 10,
-                    onClick = { LifeStore.poison(i, 1) }, onLong = { LifeStore.poison(i, -1) })
-                LifeStore.squares.forEachIndexed { j, other ->
-                    if (j != i) {
-                        val dmg = sq.cmd.getOrElse(j) { 0 }
-                        MiniCell("⚔$dmg", Color(other.color), dmg >= 21,
-                            onClick = { LifeStore.cmd(i, j, 1) }, onLong = { LifeStore.cmd(i, j, -1) })
+            // -2 = cerrado, -1 = veneno, j = daño del comandante del jugador j
+            var open by remember { mutableIntStateOf(-2) }
+            var touch by remember { mutableIntStateOf(0) }
+            LaunchedEffect(open, touch) { if (open != -2) { delay(4000); open = -2 } }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) {
+                if (open == -2) Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MiniCell("☠ ${sq.poison}", Color.White.copy(alpha = 0.55f), sq.poison >= 10) { open = -1 }
+                    LifeStore.squares.forEachIndexed { j, other ->
+                        if (j != i) {
+                            val dmg = sq.cmd.getOrElse(j) { 0 }
+                            MiniCell("⚔$dmg", Color(other.color), dmg >= 21) { open = j }
+                        }
+                    }
+                } else {
+                    val isPoison = open == -1
+                    val who = LifeStore.squares.getOrNull(open)
+                    val value = if (isPoison) sq.poison else sq.cmd.getOrElse(open) { 0 }
+                    fun step(d: Int) {
+                        touch++
+                        if (isPoison) LifeStore.poison(i, d) else LifeStore.cmd(i, open, d)
+                        if (LifeStore.vibrate) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    Row(
+                        Modifier.clip(RoundedCornerShape(14.dp))
+                            .background(if (isPoison) Color.White.copy(alpha = 0.85f) else Color(who?.color ?: 0xFFFFFFFF.toInt()))
+                            .border(1.5.dp, Ink.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StepBtn("−") { step(-1) }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 6.dp)) {
+                            Text(
+                                if (isPoison) "☠ Veneno" else "⚔ ${who?.label.orEmpty()}",
+                                color = Ink, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 90.dp),
+                            )
+                            Text(
+                                "$value", fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                                color = if ((isPoison && value >= 10) || (!isPoison && value >= 21)) Color(0xFFB71C1C) else Ink,
+                            )
+                        }
+                        StepBtn("+") { step(1) }
+                        Text("✕", color = Ink, fontSize = 16.sp, modifier = Modifier.clickable { open = -2 }.padding(8.dp))
                     }
                 }
             }
@@ -436,11 +480,19 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MiniCell(text: String, bg: Color, alert: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+private fun MiniCell(text: String, bg: Color, alert: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.clip(RoundedCornerShape(8.dp)).background(bg).border(1.dp, Ink.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 7.dp, vertical = 4.dp),
-    ) { Text(text, color = if (alert) Color(0xFFB71C1C) else Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+            .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+    ) { Text(text, color = if (alert) Color(0xFFB71C1C) else Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+}
+
+@Composable
+private fun StepBtn(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).background(Ink.copy(alpha = 0.12f)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
 }
 
 // ===================================================================== Diálogos
