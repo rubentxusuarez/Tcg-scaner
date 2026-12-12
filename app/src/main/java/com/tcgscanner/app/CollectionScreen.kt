@@ -311,7 +311,7 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                         }) { Text("Todas") }
                         if (selected.size == 1) TextButton(onClick = { editing = sel.firstOrNull(); selected.clear() }) { Text("Editar") }
                         Box {
-                            TextButton(onClick = { moveMenu = true }) { Text("Mover") }
+                            TextButton(enabled = sel.none { vm.isLocked(it.binderId) }, onClick = { moveMenu = true }) { Text("Mover") }
                             DropdownMenu(expanded = moveMenu, onDismissRequest = { moveMenu = false }) {
                                 vm.binders.filter { it.id != binderId }.forEach { b ->
                                     DropdownMenuItem(
@@ -326,7 +326,8 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                                 }
                             }
                         }
-                        if (sel.none { vm.isLocked(it.binderId) }) TextButton(onClick = { confirmRemove = true }) { Text("Quitar", color = Down) }
+                        val anyLocked = sel.any { vm.isLocked(it.binderId) }
+                        TextButton(enabled = !anyLocked, onClick = { confirmRemove = true }) { Text("Quitar", color = if (anyLocked) Muted else Down) }
                         IconButton(onClick = {
                             Share.csv(context, title, vm.csvFor(sel), "Cartas de «$title» desde TCG Lens: ábrelo con la app para importarlo.")
                         }) { Icon(androidx.compose.material.icons.Icons.Default.Share, "Compartir") }
@@ -369,9 +370,10 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                                 DropdownMenuItem(
                                     text = { Text(if (locked) "🔓 Quitar candado" else "🔒 Poner candado (no borrar ni subir)") },
                                     onClick = { menu = false; vm.setLocked(binderId, !locked) })
-                                if (binderId != Binder.MAIN && !locked) {
-                                    DropdownMenuItem(text = { Text(if (isList) "Eliminar lista" else "Eliminar colección") },
-                                        onClick = { menu = false; confirmDelete = true })
+                                if (binderId != Binder.MAIN) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (isList) "Eliminar lista" else "Eliminar colección", color = if (locked) Muted else Color.Unspecified) },
+                                        enabled = !locked, onClick = { menu = false; confirmDelete = true })
                                 }
                             }
                         }
@@ -581,7 +583,7 @@ fun EntryEditDialog(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Cantidad", Modifier.weight(1f))
-                        TextButton(onClick = { if (qty > 0) qty-- }) { Text("−") }
+                        TextButton(onClick = { if (qty > (if (vm.isLocked(e.binderId)) 1 else 0)) qty-- }) { Text("−") }
                         Text("$qty", fontWeight = FontWeight.Bold)
                         TextButton(onClick = { qty++ }) { Text("+") }
                     }
@@ -605,7 +607,8 @@ fun EntryEditDialog(
                     if (showBinder) {
                         Pad(6)
                         Text("Guardada en", color = Muted, style = MaterialTheme.typography.labelMedium)
-                        ChipRow(vm.binders.map { it.id to (if (it.isList) "Lista: " else "") + it.name }, binder) { binder = it }
+                        if (vm.isLocked(e.binderId)) Text("🔒 «${vm.binderName(e.binderId)}» tiene candado: no se puede mover ni quitar.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        else ChipRow(vm.binders.map { it.id to (if (it.isList) "Lista: " else "") + it.name }, binder) { binder = it }
                     }
                     if (qty == 0) Text("Con cantidad 0 se elimina.", color = Down, style = MaterialTheme.typography.bodySmall)
                 }
@@ -625,7 +628,7 @@ fun EntryEditDialog(
         },
         dismissButton = {
             Row {
-                if (!vm.isLocked(e.binderId)) TextButton(onClick = { onSave(e.copy(quantity = 0)) }) { Text("Eliminar", color = Down) }
+                TextButton(enabled = !vm.isLocked(e.binderId), onClick = { onSave(e.copy(quantity = 0)) }) { Text("Eliminar", color = if (vm.isLocked(e.binderId)) Muted else Down) }
                 TextButton(onClick = onDismiss) { Text("Cancelar") }
             }
         },

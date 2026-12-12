@@ -435,11 +435,14 @@ private val HELP: List<Pair<String, String>> = listOf(
     "Colección y listas" to
         "Una colección es lo que tienes; una lista es lo que buscas. Cada una tiene un color que puedes cambiar.\n\n" +
         "Menú ⋮ de Colección: actualizar precios, añadir un mazo precon, exportar todo en CSV (Cardmarket o CardTrader) y ver tu stock de CardTrader.\n" +
-        "Dentro de una colección, su propio ⋮: compartir, exportar, importar CSV, historial de importaciones (con deshacer), renombrar, cambiar color y eliminar.",
+        "Dentro de una colección, su propio ⋮: compartir, exportar, importar CSV, historial de importaciones (con deshacer), renombrar, cambiar color, candado y eliminar.\n\n" +
+        "Candado 🔒: en el ⋮ de cada colección o lista, «Poner candado». Mientras lo tenga, no se puede eliminar la colección, ni quitar o mover sus cartas, ni subirlas a CardTrader. Esas opciones salen en gris y no hacen nada. Exportar y compartir en CSV sí siguen funcionando. Con «Quitar candado» vuelve todo a la normalidad.",
     "Mazos precon de Commander" to
         "Colección ⋮ → «Añadir mazo precon (Commander)». Busca el mazo por nombre; antes de añadirlo ves cuántas cartas son (deben ser 100), su valor, las que no se encuentran o no tienen precio y las más caras. Si todo cuadra, «Añadir al lote».",
     "CardTrader" to
         "⚙ → «CardTrader: conexión y ajustes»: pega tu token (cada persona usa el suyo; solo se guarda en este móvil) y pulsa «Probar conexión».\n\n" +
+        "Subir cartas: desde el lote («CardTrader») o desde el ⋮ de una colección o lista («Subir a CardTrader»). Se buscan en CardTrader por su id de Cardmarket y se muestran las ofertas más baratas. Marca las que quieras (hay un botón «Marcar todo / Desmarcar todo»), elige el precio tocando una posición o escribiéndolo, y pulsa «Subir». Las cartas subidas se quitan del lote o de la colección o lista de donde salieron, salvo que tenga candado.\n" +
+        "Historial: ⚙ → «Historial de subidas a CardTrader» guarda día y hora, carta, edición, cantidad y precio de cada subida; se puede compartir como CSV.\n\n" +
         "Botón «CardTrader» de Inicio: tu stock por juego y edición. Mantén pulsada o toca una carta para cambiar precio y cantidad o borrarla.\n" +
         "Autoprecio: eliges posición (1.ª–4.ª), si comparas solo con CardTrader Zero, el idioma y reglas por tramos de precio. «Revisar» te enseña cada cambio (precio viejo → nuevo) antes de aplicarlo; los cambios muy grandes ⚠ vienen sin marcar.",
     "Base de cartas en el móvil" to

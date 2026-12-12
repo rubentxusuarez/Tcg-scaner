@@ -615,7 +615,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sustituye una entrada por su versión editada (idioma, estado, cantidad, precio de compra...). */
     fun updateEntry(old: CollectionEntry, new: CollectionEntry) {
-        if (new.quantity <= 0 && isLocked(old.binderId)) return
+        if (isLocked(old.binderId) && (new.quantity <= 0 || new.binderId != old.binderId)) return
         collection.removeAll { it.id == old.id }
         if (new.quantity <= 0) { save(); return }
         val idx = collection.indexOfFirst { it.id == new.id }
@@ -692,11 +692,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun moveEntries(ids: Set<String>, toBinder: String) {
-        collection.filter { it.id in ids }.forEach { move(it, toBinder) }
+        collection.filter { it.id in ids && !isLocked(it.binderId) }.forEach { move(it, toBinder) }
     }
 
     fun move(entry: CollectionEntry, toBinder: String) {
-        if (entry.binderId == toBinder) return
+        if (entry.binderId == toBinder || isLocked(entry.binderId)) return
         collection.removeAll { it.id == entry.id }
         val moved = entry.copy(binderId = toBinder)
         val idx = collection.indexOfFirst { it.id == moved.id }
