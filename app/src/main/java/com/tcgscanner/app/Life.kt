@@ -357,31 +357,34 @@ fun LifeScreen(vm: AppViewModel) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ToolBtn(text: String, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
-    Box(
-        Modifier.clip(RoundedCornerShape(20.dp)).border(1.5.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 10.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(text, color = Color.White, fontSize = 16.sp, maxLines = 1) }
+private fun ToolBtn(text: String, caption: String, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    Column(
+        Modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 2.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.clip(RoundedCornerShape(20.dp)).border(1.5.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(text, color = Color.White, fontSize = 16.sp, maxLines = 1) }
+        Text(caption, color = Color.White.copy(alpha = 0.75f), fontSize = 10.sp, maxLines = 1, softWrap = false)
+    }
 }
 
 @Composable
 private fun LifeToolbar(vm: AppViewModel, open: (String) -> Unit) {
     val p = LifeStore.p
     Row(
-        Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.SpaceEvenly,
+        Modifier.fillMaxWidth().height(62.dp), horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ToolBtn("↻") { open("reset") }
-        if (p.key == "naruto") {
-            ToolBtn("Ronda ${LifeStore.round}/4", onLong = { LifeStore.nextRound(-1) }) { LifeStore.nextRound(1) }
-            ToolBtn("Edge J${LifeStore.edge + 1}") { LifeStore.toggleEdge() }
-        }
-        ToolBtn("🕑") { open("hist") }
-        if (p.magic) ToolBtn("💧") { open("mana") }
-        ToolBtn("🎲") { open("dice") }
-        ToolBtn("🔍") { vm.selectTab(Tab.SCAN); vm.rulesScan = true }
-        ToolBtn("⚙") { open("settings") }
+        ToolBtn("↻", "Reiniciar") { open("reset") }
+        if (p.key == "naruto") ToolBtn("⚡ J${LifeStore.edge + 1}", "Pasar Edge") { LifeStore.toggleEdge() }
+        ToolBtn("🕑", "Historial") { open("hist") }
+        if (p.magic) ToolBtn("💧", "Maná") { open("mana") }
+        ToolBtn("🎲", "Dados") { open("dice") }
+        ToolBtn("🔍", "Ver carta") { vm.selectTab(Tab.SCAN); vm.rulesScan = true }
+        ToolBtn("⚙", "Ajustes") { open("settings") }
     }
 }
 
@@ -458,11 +461,11 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
                 if (open == -2) Row(
                     horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MiniCell("☠ ${sq.poison}", Color.White.copy(alpha = 0.55f), sq.poison >= 10) { open = -1 }
+                    MiniCell("☠ ${sq.poison}", "Veneno", Color.White.copy(alpha = 0.55f), sq.poison >= 10) { open = -1 }
                     LifeStore.squares.forEachIndexed { j, other ->
                         if (j != i) {
                             val dmg = sq.cmd.getOrElse(j) { 0 }
-                            MiniCell("⚔$dmg", Color(other.color), dmg >= 21) { open = j }
+                            MiniCell("⚔$dmg", "Comandante", Color(other.color), dmg >= 21) { open = j }
                         }
                     }
                 } else {
@@ -503,11 +506,15 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MiniCell(text: String, bg: Color, alert: Boolean, onClick: () -> Unit) {
-    Box(
+private fun MiniCell(text: String, caption: String, bg: Color, alert: Boolean, onClick: () -> Unit) {
+    Column(
         Modifier.clip(RoundedCornerShape(8.dp)).background(bg).border(1.dp, Ink.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
-    ) { Text(text, color = if (alert) Color(0xFFB71C1C) else Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+            .clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(text, color = if (alert) Color(0xFFB71C1C) else Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(caption, color = Ink.copy(alpha = 0.7f), fontSize = 8.sp, maxLines = 1, softWrap = false)
+    }
 }
 
 @Composable

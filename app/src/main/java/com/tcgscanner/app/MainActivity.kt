@@ -79,7 +79,7 @@ fun App(vm: AppViewModel = viewModel()) {
     Accent.color = tabAccent(vm.tab)
     Look.active = if (vm.tab == Tab.SCAN || vm.tab == Tab.LIFE) null else Look.bg[vm.tab.name]
     BackHandler(enabled = vm.stack.isNotEmpty() || vm.tab != Tab.HOME) {
-        if (!vm.back()) vm.selectTab(Tab.HOME)
+        if (!vm.back()) vm.selectTab(if (vm.tab == Tab.SCAN && vm.rulesScan) Tab.LIFE else Tab.HOME)
     }
     Scaffold(
         containerColor = Bg,
