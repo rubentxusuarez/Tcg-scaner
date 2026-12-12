@@ -67,6 +67,7 @@ class TcgApp : Application(), ImageLoaderFactory {
         MtgLocal.init(this)
         GamesLocal.init(this)
         AppLog.init(this)
+        PreconDecks.init(this)
     }
 
     /**

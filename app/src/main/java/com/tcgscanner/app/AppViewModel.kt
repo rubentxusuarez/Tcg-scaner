@@ -98,6 +98,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 -1 -> lines += "Magic: base completa (unos 100 MB la primera vez)"
                 else -> lines += "Magic: $m ${if (m == 1) "edición nueva" else "ediciones nuevas"}"
             }
+            val newDecks = PreconDecks.pendingNew()
+            if (newDecks > 0) lines += "Mazos Commander: $newDecks ${if (newDecks == 1) "mazo nuevo" else "mazos nuevos"}"
             GamesLocal.pending().forEach { (g, n) ->
                 lines += "${g.label}: $n ${if (n == 1) "edición" else "ediciones"} por descargar"
             }
@@ -113,6 +115,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun downloadCardBase() {
         if (MtgLocal.busy || GamesLocal.busy) return
         viewModelScope.launch {
+            PreconDecks.sync()
             GamesLocal.update()
             MtgLocal.sync(Parsers.knownMtgSets, manual = true)
         }

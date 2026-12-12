@@ -34,22 +34,69 @@ object PreconDecks {
     class Ref(val name: String, val set: String, val number: String, val count: Int, val foil: Boolean)
 
     private var cache: List<DeckInfo>? = null
+    private lateinit var dir: java.io.File
+    private val listFile get() = java.io.File(dir, "decks_list.json")
 
-    suspend fun list(): List<DeckInfo> = withContext(Dispatchers.IO) {
-        cache?.let { return@withContext it }
-        val body = CardApi.httpGet("https://mtgjson.com/api/v5/DeckList.json") ?: return@withContext emptyList()
-        val arr = JSONObject(body).optJSONArray("data") ?: return@withContext emptyList()
-        val out = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map {
+    fun init(ctx: android.content.Context) {
+        dir = java.io.File(ctx.noBackupFilesDir, "decks").also { it.mkdirs() }
+        Thread { loadStored() }.start()
+    }
+
+    private fun loadStored() {
+        try {
+            if (!listFile.exists()) return
+            val arr = org.json.JSONArray(listFile.readText())
+            cache = (0 until arr.length()).map { arr.getJSONObject(it) }.map {
+                DeckInfo(it.optString("f"), it.optString("n"), it.optString("c"), it.optString("d"), it.optString("t"))
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun store(list: List<DeckInfo>) {
+        try {
+            val arr = org.json.JSONArray()
+            list.forEach { arr.put(JSONObject().put("f", it.fileName).put("n", it.name).put("c", it.code).put("d", it.date).put("t", it.type)) }
+            listFile.writeText(arr.toString())
+        } catch (_: Exception) {}
+    }
+
+    val storedCount: Int get() = cache?.size ?: 0
+
+    private fun fetchRemote(): List<DeckInfo> {
+        val body = CardApi.httpGet("https://mtgjson.com/api/v5/DeckList.json") ?: return emptyList()
+        val arr = JSONObject(body).optJSONArray("data") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map {
             DeckInfo(it.optString("fileName"), it.optString("name"), it.optString("code"), it.optString("releaseDate"), it.optString("type"))
         }.filter { it.fileName.isNotBlank() && it.type.contains("Commander", ignoreCase = true) }
             .sortedByDescending { it.date }
-        cache = out
-        out
+    }
+
+    /** Mazos nuevos desde la última vez que se guardó la lista (solo mira la lista, pesa muy poco). */
+    suspend fun pendingNew(): Int = withContext(Dispatchers.IO) {
+        val remote = fetchRemote()
+        if (remote.isEmpty()) return@withContext 0
+        val known = cache?.map { it.fileName }?.toSet() ?: emptySet()
+        remote.count { it.fileName !in known }
+    }
+
+    /** Guarda la lista actual de mazos. */
+    suspend fun sync() = withContext(Dispatchers.IO) {
+        val remote = fetchRemote()
+        if (remote.isNotEmpty()) { cache = remote; store(remote); AppLog.i("mazos", "Lista de mazos: ${remote.size}") }
+    }
+
+    /** Siempre intenta la lista al día; sin conexión usa la guardada. */
+    suspend fun list(): List<DeckInfo> {
+        sync()
+        return cache ?: emptyList()
     }
 
     /** Las cartas del mazo (comandante y mazo principal; sin fichas ni banquillo). */
     suspend fun refs(d: DeckInfo): List<Ref> = withContext(Dispatchers.IO) {
-        val body = CardApi.httpGet("https://mtgjson.com/api/v5/decks/${d.fileName}.json") ?: return@withContext emptyList()
+        val f = java.io.File(dir, d.fileName.replace('/', '_') + ".json")
+        val body = (if (f.exists()) f.readText() else null)
+            ?: CardApi.httpGet("https://mtgjson.com/api/v5/decks/${d.fileName}.json")?.also { runCatching { f.writeText(it) } }
+            ?: return@withContext emptyList()
         val data = JSONObject(body).optJSONObject("data") ?: return@withContext emptyList()
         val out = mutableListOf<Ref>()
         for (section in listOf("commander", "mainBoard")) {

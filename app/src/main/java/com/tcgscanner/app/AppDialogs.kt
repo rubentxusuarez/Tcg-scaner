@@ -381,6 +381,12 @@ fun CardBaseDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     else "✗ No descargada",
                     color = if (MtgLocal.ready) Color.Unspecified else Down,
                 )
+                Pad(8)
+                Text("Mazos Commander", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text(
+                    if (PreconDecks.storedCount > 0) "✓ ${PreconDecks.storedCount} mazos en la lista" else "✗ Lista no descargada",
+                    color = if (PreconDecks.storedCount > 0) Color.Unspecified else Down,
+                )
                 GamesLocal.games.forEach { g ->
                     Pad(8)
                     Text(g.label, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
