@@ -556,6 +556,10 @@ private fun ConfirmPanel(
         loadingVersions = false
     }
 
+    // Un doble toque rápido no puede añadir la carta dos veces
+    var confirmed by remember(found) { mutableStateOf(false) }
+    fun confirmOnce(e: CollectionEntry) { if (!confirmed) { confirmed = true; onConfirm(e) } }
+
     val card = versions[selected.coerceIn(0, versions.lastIndex)]
     Surface(
         Modifier.fillMaxWidth().padding(8.dp),
@@ -595,7 +599,7 @@ private fun ConfirmPanel(
                                 .background(if (i == selected) Color(0xFF4A3A14) else Color.Transparent)
                                 .clickable {
                                     selected = i
-                                    if (vm.quickConfirm) onConfirm(CollectionEntry(c, qty, foil, 0L, "", null, language, condition))
+                                    if (vm.quickConfirm) confirmOnce(CollectionEntry(c, qty, foil, 0L, "", null, language, condition))
                                 }.padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -616,7 +620,7 @@ private fun ConfirmPanel(
                             .border(2.dp, if (i == selected) Amber else Color.Transparent, RoundedCornerShape(6.dp))
                             .clickable {
                                 selected = i
-                                if (vm.quickConfirm) onConfirm(CollectionEntry(c, qty, foil, 0L, "", null, language, condition))
+                                if (vm.quickConfirm) confirmOnce(CollectionEntry(c, qty, foil, 0L, "", null, language, condition))
                             }.padding(3.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -651,7 +655,7 @@ private fun ConfirmPanel(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { onConfirm(CollectionEntry(card, qty, foil, 0L, "", null, language, condition)) },
+                    onClick = { confirmOnce(CollectionEntry(card, qty, foil, 0L, "", null, language, condition)) },
                     modifier = Modifier.weight(1f),
                 ) { Text("Confirmar carta") }
                 OutlinedButton(onClick = onSkip, modifier = Modifier.weight(1f)) { Text("Descartar") }
