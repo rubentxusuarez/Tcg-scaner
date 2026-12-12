@@ -99,7 +99,7 @@ fun SearchScreen(vm: AppViewModel) {
 
     Column(Modifier.fillMaxSize()) {
         GameSelector(vm.game) { vm.selectGame(it); st.results = null }
-        TabRow(selectedTabIndex = st.tab, containerColor = Bg, contentColor = Amber) {
+        TabRow(selectedTabIndex = st.tab, containerColor = BgTop, contentColor = Amber) {
             Tab(selected = st.tab == 0, onClick = { st.tab = 0 }, text = { Text("Cartas") })
             Tab(selected = st.tab == 1, onClick = { st.tab = 1 }, text = { Text("Ediciones") })
         }

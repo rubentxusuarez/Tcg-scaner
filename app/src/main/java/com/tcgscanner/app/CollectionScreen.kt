@@ -165,7 +165,7 @@ fun CollectionScreen(vm: AppViewModel) {
                     vm.refreshing?.let { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall) }
                 }
                 Pad(8)
-                TabRow(selectedTabIndex = if (listsTab) 1 else 0, containerColor = Bg, contentColor = Amber) {
+                TabRow(selectedTabIndex = if (listsTab) 1 else 0, containerColor = BgTop, contentColor = Amber) {
                     Tab(selected = !listsTab, onClick = { vm.collectionTabLists = false },
                         text = { Text("Colecciones (${vm.collections.size})") })
                     Tab(selected = listsTab, onClick = { vm.collectionTabLists = true },

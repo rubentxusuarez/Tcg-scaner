@@ -50,6 +50,7 @@ fun AppDialogs(vm: AppViewModel) {
     if (vm.showCt) CtConnectDialog(vm) { vm.showCt = false }
     if (vm.showLog) LogDialog { vm.showLog = false }
     if (vm.showUploads) CtUploadHistoryDialog { vm.showUploads = false }
+    if (vm.showLook) LookDialog { vm.showLook = false }
     if (vm.showBase) CardBaseDialog(vm) { vm.showBase = false }
     if (vm.showHelp) HelpDialog { vm.showHelp = false }
     if (vm.showAbout) AboutDialog { vm.showAbout = false }
@@ -451,6 +452,8 @@ private val HELP: List<Pair<String, String>> = listOf(
         "⚙ → «Copia de seguridad y actualizaciones»: activa la copia automática en Documentos/TCGScanner (sobrevive a desinstalar) y comprueba si hay una versión nueva de la app.",
     "Precios" to
         "⚙ → «Precios»: elige si el precio de referencia es el de Cardmarket o el mínimo de CardTrader Zero.",
+    "Personalizar" to
+        "⚙ → «Personalizar (fondos y letra)»: eliges el tipo de letra de toda la app (cada opción se ve con su propia letra) y, para Inicio, Buscar, Colección y Mazos, una imagen de tu galería como fondo. «Cambiar» pone otra y «Quitar» vuelve al fondo normal. El deslizador «Oscurecer el fondo» hace que se lea mejor el texto. Escanear no lleva fondo porque usa la cámara.",
     "Si algo falla" to
         "⚙ → «Registro de la app (logs)»: muestra lo que ha hecho la app (descargas, búsquedas, errores). Con «Compartir» puedes enviar el texto para que se pueda revisar.",
 )

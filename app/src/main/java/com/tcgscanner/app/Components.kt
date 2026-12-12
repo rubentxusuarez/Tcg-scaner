@@ -67,6 +67,7 @@ class TcgApp : Application(), ImageLoaderFactory {
         MtgLocal.init(this)
         GamesLocal.init(this)
         AppLog.init(this)
+        Look.init(this)
         CtUploadHistory.init(this)
         PreconDecks.init(this)
     }
@@ -207,7 +208,7 @@ fun binderColor(i: Int) = BINDER_COLORS[((i % BINDER_COLORS.size) + BINDER_COLOR
 @Composable
 fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
     CenterAlignedTopAppBar(
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Bg),
+        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = BgTop),
         title = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)

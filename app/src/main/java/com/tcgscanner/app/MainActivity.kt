@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
-            MaterialTheme(colorScheme = AppColors) {
+            MaterialTheme(colorScheme = AppColors, typography = Look.typography()) {
                 // Pantalla de carga: como mínimo 1,2 s y hasta que estén los datos cargados
                 var splash by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(savedInstanceState == null) }
                 androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun App(vm: AppViewModel = viewModel()) {
     Accent.color = tabAccent(vm.tab)
+    Look.active = if (vm.tab == Tab.SCAN) null else Look.bg[vm.tab.name]
     BackHandler(enabled = vm.stack.isNotEmpty() || vm.tab != Tab.HOME) {
         if (!vm.back()) vm.selectTab(Tab.HOME)
     }
@@ -106,6 +107,7 @@ fun App(vm: AppViewModel = viewModel()) {
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
+            LookBackground()
             val top = vm.stack.lastOrNull()
             key(top, vm.stack.size) { when (top) {
                 null -> when (vm.tab) {
