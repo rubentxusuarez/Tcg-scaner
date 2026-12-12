@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -710,50 +712,88 @@ private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave:
     if (toCardTrader) CtUploadDialog(vm, vm.pending.toList(), onUploaded = { vm.removePending(it) }) {
         toCardTrader = false; onDismiss()
     }
-    AlertDialog(
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("Lote escaneado (${vm.pending.sumOf { it.quantity }})") },
-        text = {
-          Column {
-            if (vm.pending.isEmpty()) Text("No queda ninguna carta.", color = Muted)
-            LazyColumn(Modifier.heightIn(max = 520.dp)) {
-                items(vm.pending.toList(), key = { it.id }) { e ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { editing = e }.padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AsyncImage(e.card.imageUrl, null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.width(76.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp)))
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(e.card.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                listOf(e.card.setCode.ifBlank { e.card.setName }, e.card.number, e.card.versionLabel)
-                                    .filter { it.isNotBlank() }.joinToString(" · "),
-                                color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                            )
-                            Text(
-                                listOf(languageLabel(e.language), e.condition, if (e.foil) "Foil" else "", formatPrice(e.unitPrice, e.card.currency))
-                                    .filter { it.isNotBlank() }.joinToString(" · "),
-                                color = Amber, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { vm.updatePending(e, e.copy(quantity = e.quantity - 1)) }) { Text("−") }
-                                Text("${e.quantity}", fontWeight = FontWeight.Bold)
-                                TextButton(onClick = { vm.updatePending(e, e.copy(quantity = e.quantity + 1)) }) { Text("+") }
-                                Spacer(Modifier.weight(1f))
-                                TextButton(onClick = { vm.updatePending(e, e.copy(quantity = 0)) }) { Text("✕", color = Down) }
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().padding(vertical = 12.dp)) {
+                val pend = vm.pending.toList()
+                Text(
+                    "Lote escaneado · ${pend.sumOf { it.quantity }} cartas",
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                Text(
+                    formatTotals(pend.map { it.total to it.card.currency }) + " · desliza para ver más",
+                    color = Amber, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+                if (pend.isEmpty()) Text("No queda ninguna carta.", color = Muted, modifier = Modifier.padding(16.dp))
+                LazyRow(
+                    Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(pend, key = { it.id }) { e ->
+                        Surface(
+                            Modifier.width(230.dp).fillMaxHeight(),
+                            shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
+                        ) {
+                            Column(
+                                Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                AsyncImage(
+                                    e.card.imageUrl, e.card.name, contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f)
+                                        .clip(RoundedCornerShape(8.dp)).clickable { editing = e },
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(e.card.name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth())
+                                Text(
+                                    listOf(e.card.setName.ifBlank { e.card.setCode }, e.card.number, e.card.versionLabel)
+                                        .filter { it.isNotBlank() }.joinToString(" · "),
+                                    color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
+                                )
+                                Text(
+                                    listOf(languageLabel(e.language), e.condition, if (e.foil) "Foil" else "")
+                                        .filter { it.isNotBlank() }.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        formatPrice(e.unitPrice, e.card.currency), color = Amber,
+                                        fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (e.quantity > 1) Text("= " + formatPrice(e.total, e.card.currency), color = Muted,
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = { vm.updatePending(e, e.copy(quantity = e.quantity - 1)) }) { Text("−") }
+                                    Text("${e.quantity}", fontWeight = FontWeight.Bold)
+                                    TextButton(onClick = { vm.updatePending(e, e.copy(quantity = e.quantity + 1)) }) { Text("+") }
+                                    Spacer(Modifier.weight(1f))
+                                    TextButton(onClick = { vm.updatePending(e, e.copy(quantity = 0)) }) { Text("✕", color = Down) }
+                                }
                             }
                         }
                     }
                 }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Seguir escaneando") }
+                    Spacer(Modifier.weight(1f))
+                    if (vm.pending.isNotEmpty()) TextButton(onClick = { toCardTrader = true }) { Text("CardTrader") }
+                    Button(enabled = vm.pending.isNotEmpty(), onClick = onSave) { Text("Guardar…") }
+                }
             }
-            if (vm.pending.isNotEmpty()) TextButton(onClick = { toCardTrader = true }) { Text("Subir a CardTrader") }
-          }
-        },
-        confirmButton = { TextButton(enabled = vm.pending.isNotEmpty(), onClick = onSave) { Text("Guardar…") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Seguir escaneando") } },
-    )
+        }
+    }
     editing?.let { e ->
         EntryEditDialog(e, showBinder = false, vm = vm, onDismiss = { editing = null }) { new ->
             vm.updatePending(e, new); editing = null
