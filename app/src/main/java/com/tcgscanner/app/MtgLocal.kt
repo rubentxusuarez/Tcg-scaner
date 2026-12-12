@@ -111,16 +111,28 @@ object MtgLocal {
         }
     }
 
+    private var why = ""
+
     private fun remoteInfo(): Pair<String, String>? {
-        // Scryfall documenta /bulk-data/default-cards (un solo objeto) y la lista /bulk-data
-        for (u in listOf("https://api.scryfall.com/bulk-data/default-cards", "https://api.scryfall.com/bulk-data")) {
-            val body = CardApi.httpGet(u) ?: continue
-            val root = try { JSONObject(body) } catch (e: Exception) { continue }
-            val items = root.optJSONArray("data")
-            val o = if (items == null) root else (0 until items.length()).mapNotNull { items.optJSONObject(it) }
-                .firstOrNull { it.optString("type") == "default_cards" }
-            val link = o?.optString("download_uri").orEmpty()
-            if (link.startsWith("http")) return link to o!!.optString("updated_at")
+        why = ""
+        for (u in listOf("https://api.scryfall.com/bulk-data", "https://api.scryfall.com/bulk-data/default-cards")) {
+            try {
+                val req = Request.Builder().url(u).header("User-Agent", "TCGScanner/2.0 (Android)")
+                    .header("Accept", "application/json;q=0.9,*/*;q=0.8").build()
+                CardApi.downloadClient.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) { why += "HTTP ${resp.code} "; return@use }
+                    val root = JSONObject(body)
+                    val items = root.optJSONArray("data")
+                    val o = if (items == null) root else (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+                        .firstOrNull { it.optString("type") == "default_cards" }
+                    val link = o?.optString("download_uri").orEmpty()
+                    if (link.startsWith("http")) return link to o!!.optString("updated_at")
+                    why += "sin enlace: " + body.take(80).replace("\n", " ") + " "
+                }
+            } catch (e: Exception) {
+                why += (e.message ?: e.javaClass.simpleName).take(60) + " "
+            }
         }
         return null
     }
@@ -141,7 +153,7 @@ object MtgLocal {
         busy = true
         status = "Buscando datos nuevos…"
         try {
-            val (url, updated) = remoteInfo() ?: run { status = "Sin conexión con Scryfall"; return@withContext }
+            val (url, updated) = remoteInfo() ?: run { status = "Sin conexión con Scryfall: " + why.trim(); return@withContext }
             if (!force && ready && updated == prefs.getString("updatedAt", "")) {
                 prefs.edit().putLong("savedAt", System.currentTimeMillis()).apply()
                 status = ""
