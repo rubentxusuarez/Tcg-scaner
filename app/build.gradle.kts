@@ -17,6 +17,8 @@ android {
         versionCode = build
         versionName = "3.2 (build $build)"
         buildConfigField("String", "UPDATE_REPO", "\"rubentxusuarez/Tcg-scaner\"")
+        // Solo procesadores de móvil (64 y 32 bits): sin x86, que solo usan emuladores. El APK pesa menos.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     // Firma fija: la clave va cifrada en el repo y la contraseña es un secreto de GitHub.
