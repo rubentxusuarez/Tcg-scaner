@@ -134,40 +134,12 @@ fun CollectionScreen(vm: AppViewModel) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Más") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Actualizar precios") }, onClick = { menu = false; vm.refreshPrices() })
-                            DropdownMenuItem(
-                                text = { Text(when {
-                                    MtgLocal.busy -> MtgLocal.status.ifBlank { "Descargando…" }
-                                    GamesLocal.busy -> GamesLocal.status.ifBlank { "Descargando…" }
-                                    MtgLocal.ready -> "Base de cartas: ${MtgLocal.count + GamesLocal.count} cartas · actualizar"
-                                    else -> "Descargar base de cartas de todos los juegos (escaneo rápido)"
-                                }) },
-                                onClick = {
-                                    menu = false
-                                    if (!MtgLocal.busy && !GamesLocal.busy) vm.viewModelScope.launch {
-                                        vm.message = "Descargando base de cartas… puede tardar unos minutos"
-                                        GamesLocal.update()
-                                        MtgLocal.update(force = true)
-                                        vm.message = MtgLocal.status.ifBlank { GamesLocal.status }
-                                            .ifBlank { "Base de cartas actualizada (${MtgLocal.count + GamesLocal.count} cartas)" }
-                                    }
-                                })
-                            DropdownMenuItem(
-                                text = { Text(if (vm.ctPriceRef) "Precios: CardTrader Zero ✓ (pasar a Cardmarket)" else "Precios: Cardmarket ✓ (pasar a CardTrader Zero)") },
-                                onClick = {
-                                    menu = false
-                                    if (!vm.ctPriceRef && vm.ctToken.isBlank()) vm.showCt = true else vm.setPriceRef(!vm.ctPriceRef)
-                                })
                             DropdownMenuItem(text = { Text("Exportar todas las colecciones (CSV)") },
                                 onClick = { menu = false; export(null, "coleccion_completa") })
                             DropdownMenuItem(text = { Text("Exportar todo para CardTrader (CSV)") },
                                 onClick = { menu = false; exportCt(null, "coleccion_completa") })
-                            DropdownMenuItem(text = { Text("CardTrader: conexión y ajustes") },
-                                onClick = { menu = false; vm.showCt = true })
                             DropdownMenuItem(text = { Text("CardTrader: mi stock") },
                                 onClick = { menu = false; vm.open(Route.CtStock) })
-                            DropdownMenuItem(text = { Text("Registro de la app (logs)") }, onClick = { menu = false; vm.showLog = true })
-                            DropdownMenuItem(text = { Text("Copia de seguridad y actualizaciones") },
-                                onClick = { menu = false; settings = true })
                         }
                     }
                 })

@@ -383,7 +383,7 @@ private fun Scanner(vm: AppViewModel) {
             if (vm.game == Game.MTG) {
                 val txt = when {
                     MtgLocal.busy -> "⬇ " + MtgLocal.status.ifBlank { "Descargando base…" }
-                    !MtgLocal.ready -> "Base local no descargada (Colección ⋮)"
+                    !MtgLocal.ready -> "Base local no descargada (Inicio ⚙)"
                     MtgLocal.lastMs < 0 -> "⚡ Base local: ${MtgLocal.count} cartas"
                     MtgLocal.lastLocal -> "⚡ Base local · última carta ${MtgLocal.lastMs} ms"
                     else -> "☁ Internet · última carta ${MtgLocal.lastMs} ms"

@@ -37,6 +37,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -50,6 +52,7 @@ import coil.compose.AsyncImage
 @Composable
 fun HomeScreen(vm: AppViewModel) {
     var settings by remember { mutableStateOf(false) }
+    var gear by remember { mutableStateOf(false) }
     if (settings) BackupDialog(vm) { settings = false }
     var sets by remember(vm.game, vm.resumeTick) { mutableStateOf(vm.cachedSets(vm.game)) }
     LaunchedEffect(vm.game, vm.resumeTick) {
@@ -71,7 +74,25 @@ fun HomeScreen(vm: AppViewModel) {
                     TextButton(onClick = { vm.updateDismissed = false }) { Text("Actualizar", color = Amber) }
                 }
                 TextButton(onClick = { vm.openCardTrader() }) { Text("CardTrader", color = Amber) }
-                IconButton(onClick = { settings = true }) { Icon(Icons.Default.Settings, "Copia y actualizaciones") }
+                Box {
+                    IconButton(onClick = { gear = true }) { Icon(Icons.Default.Settings, "Ajustes") }
+                    DropdownMenu(expanded = gear, onDismissRequest = { gear = false }) {
+                        DropdownMenuItem(text = { Text("Copia de seguridad y actualizaciones") },
+                            onClick = { gear = false; settings = true })
+                        DropdownMenuItem(text = { Text(vm.cardBaseLabel()) },
+                            onClick = { gear = false; vm.downloadCardBase() })
+                        DropdownMenuItem(
+                            text = { Text(if (vm.ctPriceRef) "Precios: CardTrader Zero ✓ (pasar a Cardmarket)" else "Precios: Cardmarket ✓ (pasar a CardTrader Zero)") },
+                            onClick = {
+                                gear = false
+                                if (!vm.ctPriceRef && vm.ctToken.isBlank()) vm.showCt = true else vm.setPriceRef(!vm.ctPriceRef)
+                            })
+                        DropdownMenuItem(text = { Text("CardTrader: conexión y ajustes") },
+                            onClick = { gear = false; vm.showCt = true })
+                        DropdownMenuItem(text = { Text("Registro de la app (logs)") },
+                            onClick = { gear = false; vm.showLog = true })
+                    }
+                }
             }
             if (!vm.autoBackupOn && vm.backupFolder == null) {
                 Text(

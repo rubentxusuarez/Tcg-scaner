@@ -80,6 +80,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var showCt by mutableStateOf(false)
     var showLog by mutableStateOf(false)
+
+    /** Texto del botón de la base local, según su estado. */
+    fun cardBaseLabel(): String = when {
+        MtgLocal.busy -> MtgLocal.status.ifBlank { "Descargando…" }
+        GamesLocal.busy -> GamesLocal.status.ifBlank { "Descargando…" }
+        MtgLocal.ready -> "Base de cartas: ${MtgLocal.count + GamesLocal.count} cartas · actualizar"
+        else -> "Descargar base de cartas de todos los juegos (escaneo rápido)"
+    }
+
+    fun downloadCardBase() {
+        if (MtgLocal.busy || GamesLocal.busy) return
+        viewModelScope.launch {
+            message = "Descargando base de cartas… puede tardar unos minutos"
+            GamesLocal.update()
+            MtgLocal.update(force = true)
+            message = MtgLocal.status.ifBlank { GamesLocal.status }
+                .ifBlank { "Base de cartas actualizada (${MtgLocal.count + GamesLocal.count} cartas)" }
+        }
+    }
     var ctStock by mutableStateOf<List<CardTrader.StockItem>?>(null)
 
     var ctAccount by mutableStateOf(prefs.getString("ct_account", "") ?: "")
