@@ -100,6 +100,9 @@ class ScanTracker {
     var mustLeaveQ: ScanQuery? = null
     /** La carta ya añadida: sirve para reconocerla aunque el OCR la lea por nombre en vez de por código. */
     var mustLeaveCard: Card? = null
+    /** Última carta añadida o descartada y cuándo: si vuelve a salir enseguida sin haberse retirado, es la misma. */
+    var lastCard: Card? = null
+    var lastAt = 0L
     var absentFrames = 0
     /** Lecturas seguidas de una carta distinta mientras la anterior debe salir. */
     var otherKey = ""
@@ -115,7 +118,7 @@ fun sameCard(a: ScanQuery, b: ScanQuery): Boolean {
     if (a.game != b.game) return false
     if (a is ScanQuery.ByCode && b is ScanQuery.ByCode) {
         if (a.code == b.code) return true
-        return a.number.isNotBlank() && a.number == b.number && (a.set == b.set || a.lang == b.lang)
+        return a.number.isNotBlank() && a.number.trimStart('0').lowercase() == b.number.trimStart('0').lowercase() && (a.set == b.set || a.lang == b.lang)
     }
     return false
 }
@@ -233,6 +236,8 @@ private fun Scanner(vm: AppViewModel) {
         tracker.mustLeave = q.key
         tracker.mustLeaveQ = q
         tracker.mustLeaveCard = card
+        tracker.lastCard = card
+        tracker.lastAt = SystemClock.elapsedRealtime()
         tracker.absentFrames = 0
         tracker.otherKey = ""
         tracker.otherCount = 0
@@ -247,6 +252,7 @@ private fun Scanner(vm: AppViewModel) {
     /** Toque en el centro: volver a leer la carta que sigue delante (p. ej. en un card slider). */
     fun retry() {
         if (status is ScanStatus.Found || status is ScanStatus.Looking) return
+        tracker.lastCard = null
         tracker.mustLeave = ""
         tracker.mustLeaveQ = null
         tracker.absentFrames = 0
@@ -283,7 +289,7 @@ private fun Scanner(vm: AppViewModel) {
                 found == null -> {
                     // Hace falta que la carta falte unas 2 s seguidas para considerar que la han quitado
                     if (++tracker.absentFrames < 10) return
-                    tracker.mustLeave = ""; tracker.mustLeaveQ = null; tracker.mustLeaveCard = null; skipped = false; return
+                    tracker.mustLeave = ""; tracker.mustLeaveQ = null; tracker.mustLeaveCard = null; tracker.lastCard = null; skipped = false; return
                 }
                 else -> {
                     // Otra carta distinta: tiene que leerse 3 veces seguidas para no saltar por un fallo de OCR
@@ -308,6 +314,17 @@ private fun Scanner(vm: AppViewModel) {
             for (candidate in queries) {
                 cards = CardApi.lookup(candidate)
                 if (cards.isNotEmpty()) break
+            }
+            val lc = tracker.lastCard
+            if (lc != null && cards.isNotEmpty() && SystemClock.elapsedRealtime() - tracker.lastAt < 20_000 &&
+                (matchesCard(q, lc) || cards.any { it.key == lc.key })) {
+                // La misma carta que acabas de añadir o descartar (el flash y los reflejos hacen que el OCR la vea "nueva")
+                AppLog.i("escaneo", "Ignorada lectura repetida de ${lc.name}")
+                tracker.mustLeave = q.key; tracker.mustLeaveQ = q; tracker.mustLeaveCard = lc
+                tracker.absentFrames = 0; tracker.otherKey = ""; tracker.otherCount = 0
+                tracker.pendingKey = ""; tracker.pendingCount = 0
+                status = ScanStatus.Searching
+                return@launch
             }
             if (cards.isEmpty()) {
                 status = ScanStatus.NotFound(q)
@@ -431,7 +448,7 @@ private fun Scanner(vm: AppViewModel) {
                                 vm.rememberScanChoice(entry.card.game, entry.language, entry.condition)
                                 resumeAfter(st.query, (if (entry.quantity > 1) "${entry.quantity}× " else "") + entry.card.name, entry.card)
                             },
-                            onSkip = { resumeAfter(st.query, null) },
+                            onSkip = { resumeAfter(st.query, null, st.cards.firstOrNull()) },
                             onOpen = { c -> vm.open(Route.CardDetail(c)) },
                         )
                     }
