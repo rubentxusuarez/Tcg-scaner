@@ -134,6 +134,8 @@ fun CollectionScreen(vm: AppViewModel) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Más") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Actualizar precios") }, onClick = { menu = false; vm.refreshPrices() })
+                            DropdownMenuItem(text = { Text("Añadir mazo precon (Commander)…") },
+                                onClick = { menu = false; vm.showPrecon = true })
                             DropdownMenuItem(text = { Text("Exportar todas las colecciones (CSV)") },
                                 onClick = { menu = false; export(null, "coleccion_completa") })
                             DropdownMenuItem(text = { Text("Exportar todo para CardTrader (CSV)") },

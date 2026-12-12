@@ -50,6 +50,7 @@ fun AppDialogs(vm: AppViewModel) {
     if (vm.showCt) CtConnectDialog(vm) { vm.showCt = false }
     if (vm.showLog) LogDialog { vm.showLog = false }
     if (vm.showBase) CardBaseDialog(vm) { vm.showBase = false }
+    if (vm.showPrecon) PreconDialog(vm) { vm.showPrecon = false }
     if (vm.showCtAuto) CtAutoPriceDialog(vm) { vm.showCtAuto = false }
     if (inc != null) IncomingDialog(vm, inc.first, inc.second)
     else if (news != null) WhatsNewDialog(news) { vm.whatsNew = null }
