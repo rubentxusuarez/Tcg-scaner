@@ -302,6 +302,28 @@ object CardTrader {
                 return@io same.first()
             }
         }
+        // Último intento, por el id de Cardmarket (el mismo que usa el CSV de la web) o el de Scryfall:
+        // se miran las ediciones que se parecen o son de promociones, aunque su código no coincida.
+        if (card.game == Game.MTG && (card.cardmarketId != null || card.apiId.isNotBlank())) {
+            val tried = (candidates.map { it.id } + all.filter { it.id !in candidates.map { c -> c.id } }.take(0).map { it.id }).toSet()
+            val hint0 = norm(card.setName.substringBefore(" ")).take(8)
+            val core = card.setCode.lowercase().removePrefix("p").removePrefix("t")
+            fun rank(e: Exp): Int = when {
+                (hint0.length >= 3 && norm(e.name).contains(hint0)) || (core.length >= 2 && e.code.lowercase().contains(core)) -> 0
+                e.name.contains("promo", true) || e.code.startsWith("p", true) -> 1
+                else -> 2
+            }
+            val order = all.filter { it.id !in tried }.filter { rank(it) < 2 }.sortedBy { rank(it) }.take(250)
+            for (exp in order) {
+                val bps = blueprints(token, exp.id)
+                val hit = bps.firstOrNull { card.apiId.isNotBlank() && it.scryfallId.equals(card.apiId, true) }
+                    ?: card.cardmarketId?.let { cm -> bps.firstOrNull { cm in it.cmIds } }
+                if (hit != null) {
+                    AppLog.i("cardtrader", "${card.name} (${card.setCode}) encontrada por id en ${exp.code}:${exp.name}")
+                    return@io hit
+                }
+            }
+        }
         val hint = norm(card.setName.substringBefore(" ")).take(8)
         val near = all.filter { hint.length >= 3 && (norm(it.name).contains(hint) || it.code.equals(card.setCode, true)) }.take(6)
         AppLog.i("cardtrader", "No encontrada: ${card.name} (${card.setCode} ${card.number}, id ${card.apiId.take(8)}) · " +
