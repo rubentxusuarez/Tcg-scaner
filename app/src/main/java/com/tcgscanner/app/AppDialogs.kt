@@ -457,7 +457,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "• Toca la mitad izquierda de un cuadrado para restar 1 y la derecha para sumar 1; dejando pulsado, 5.\n" +
         "• Toca el nombre de un cuadrado para cambiar nombre, color, valor inicial o meta.\n" +
         "• Magic: ☠ es el veneno y ⚔ el daño de comandante que recibes de cada rival (tocar suma, dejar pulsado resta). Se marca en rojo a 10 de veneno o 21 de comandante.\n" +
-        "• Naruto Mythos: «Ronda n/4» pasa de ronda y deja el chakra en 5 (suma 1 por cada personaje); dejando pulsado vuelve atrás. «Edge» indica quién tiene la ventaja.\n" +
+        "• Naruto Mythos: «Ronda n/4» pasa de ronda y deja el chakra en 5 (suma 1 por cada personaje); dejando pulsado vuelve atrás. «Edge» cambia quién tiene la ventaja: sale en grande y en naranja en los puntos de ese jugador (también se cambia tocándolo). Los cuatro cuadrados miran al mismo lado, para poner el móvil a un lado de la mesa.\n" +
         "• Barra del centro: ↻ reinicia (eligiendo ganador o empate, se guarda en el historial 🕑), 💧 maná y tormenta (Magic), 🎲 moneda, dados y jugador al azar, 🔍 escanear una carta para leer sus reglas sin añadirla al lote, y ⚙ ajustes (pantalla encendida, vibración, ocultar barras).",
     "Personalizar" to
         "⚙ → «Personalizar (fondos y letra)»: eliges el tipo de letra de toda la app (cada opción se ve con su propia letra) y, para Inicio, Buscar, Colección y Mazos, una imagen de tu galería como fondo. «Cambiar» pone otra y «Quitar» vuelve al fondo normal. El deslizador «Oscurecer el fondo» hace que se lea mejor el texto. Escanear no lleva fondo porque usa la cámara.",
