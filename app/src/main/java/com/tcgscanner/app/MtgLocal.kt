@@ -300,19 +300,31 @@ object MtgLocal {
         var n = 0
         CardApi.downloadClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw RuntimeException("HTTP ${resp.code}")
-            val reader = JsonReader(InputStreamReader(resp.body!!.byteStream(), Charsets.UTF_8))
+            // Scryfall ahora sirve un .jsonl.gz (una carta por línea, comprimido); antes era un array JSON
+            var raw = java.io.BufferedInputStream(resp.body!!.byteStream(), 1 shl 16)
+            raw.mark(4)
+            val b0 = raw.read(); val b1 = raw.read()
+            raw.reset()
+            if (b0 == 0x1f && b1 == 0x8b) raw = java.io.BufferedInputStream(java.util.zip.GZIPInputStream(raw, 1 shl 16), 1 shl 16)
+            raw.mark(8)
+            var first = raw.read()
+            while (first == ' '.code || first == '\n'.code || first == '\r'.code || first == '\t'.code) first = raw.read()
+            raw.reset()
+            val reader = JsonReader(InputStreamReader(raw, Charsets.UTF_8))
+            reader.isLenient = true
+            val arrayMode = first == '['.code
             tmpCards.outputStream().buffered(1 shl 16).use { out ->
                 tmpIdx.bufferedWriter().use { idx ->
                     var off = 0L
-                    reader.beginArray()
-                    while (reader.hasNext()) {
+                    if (arrayMode) reader.beginArray()
+                    while (if (arrayMode) reader.hasNext() else reader.peek() != JsonToken.END_DOCUMENT) {
                         val o = readCard(reader, KEEP, true)
                         if (o.optBoolean("digital") || o.optString("layout") == "art_series" || !o.has("collector_number")) continue
                         off += emit(out, idx, off, o)
                         n++
                         if (n % 2000 == 0) { status = "Descargando base de cartas… $n"; if (n % 20000 == 0) AppLog.i("mtg", "…$n cartas") }
                     }
-                    reader.endArray()
+                    if (arrayMode) reader.endArray()
                 }
             }
         }
