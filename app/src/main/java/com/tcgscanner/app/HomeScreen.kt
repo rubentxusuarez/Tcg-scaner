@@ -89,6 +89,8 @@ fun HomeScreen(vm: AppViewModel) {
                             })
                         DropdownMenuItem(text = { Text("CardTrader: conexión y ajustes") },
                             onClick = { gear = false; vm.showCt = true })
+                        DropdownMenuItem(text = { Text("Manual de la app") },
+                            onClick = { gear = false; vm.showHelp = true })
                         DropdownMenuItem(text = { Text("Registro de la app (logs)") },
                             onClick = { gear = false; vm.showLog = true })
                     }

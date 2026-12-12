@@ -50,6 +50,7 @@ fun AppDialogs(vm: AppViewModel) {
     if (vm.showCt) CtConnectDialog(vm) { vm.showCt = false }
     if (vm.showLog) LogDialog { vm.showLog = false }
     if (vm.showBase) CardBaseDialog(vm) { vm.showBase = false }
+    if (vm.showHelp) HelpDialog { vm.showHelp = false }
     if (vm.showPrecon) PreconDialog(vm) { vm.showPrecon = false }
     if (vm.showCtAuto) CtAutoPriceDialog(vm) { vm.showCtAuto = false }
     if (inc != null) IncomingDialog(vm, inc.first, inc.second)
@@ -411,5 +412,59 @@ fun CardBaseDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             TextButton(enabled = !busy, onClick = { vm.downloadCardBase() }) { Text("Descargar lo que falta") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+private val HELP: List<Pair<String, String>> = listOf(
+    "Moverte por la app" to
+        "Abajo tienes las pestañas: Inicio, Buscar, Colección, Mazos y Escanear. También puedes deslizar el dedo a izquierda o derecha para pasar entre las cuatro primeras. Cada pestaña tiene un color de maná de Magic.\n\n" +
+        "Inicio: eliges el juego, ves las ediciones y el valor de tu colección. La ruedita ⚙ (arriba a la derecha) guarda los ajustes de toda la app.",
+    "Escanear cartas" to
+        "Apunta la cámara a la carta: la app lee el código o el nombre y la busca.\n\n" +
+        "• Auto: añade la carta al lote sin preguntar.\n" +
+        "• Rápida: al tocar una versión (la miniatura grande) se añade al momento con el idioma, estado y foil que tengas marcados.\n" +
+        "• Flash: enciende la linterna.\n" +
+        "• Si no es Auto, sale un panel: elige versión, idioma, estado, foil y cantidad, y pulsa «Confirmar carta». «Descartar» la ignora.\n" +
+        "• Tras añadir o descartar, la carta no se vuelve a leer hasta que la retires. Para leerla otra vez, toca el centro de la pantalla.\n" +
+        "• El aviso de arriba dice si la carta se buscó en la base local (⚡, rápido) o en internet (☁).",
+    "El lote escaneado" to
+        "Abajo aparece «N cartas escaneadas»: toca para ver el lote en pantalla completa. Desliza de lado para ver las cartas grandes, con nombre, edición, versión y precio. Toca la imagen para editarla; − y + cambian la cantidad y ✕ la quita.\n\n" +
+        "«Guardar…» te deja elegir una colección o lista. «CardTrader» sube las cartas que elijas a tu stock.",
+    "Colección y listas" to
+        "Una colección es lo que tienes; una lista es lo que buscas. Cada una tiene un color que puedes cambiar.\n\n" +
+        "Menú ⋮ de Colección: actualizar precios, añadir un mazo precon, exportar todo en CSV (Cardmarket o CardTrader) y ver tu stock de CardTrader.\n" +
+        "Dentro de una colección, su propio ⋮: compartir, exportar, importar CSV, historial de importaciones (con deshacer), renombrar, cambiar color y eliminar.",
+    "Mazos precon de Commander" to
+        "Colección ⋮ → «Añadir mazo precon (Commander)». Busca el mazo por nombre; antes de añadirlo ves cuántas cartas son (deben ser 100), su valor, las que no se encuentran o no tienen precio y las más caras. Si todo cuadra, «Añadir al lote».",
+    "CardTrader" to
+        "⚙ → «CardTrader: conexión y ajustes»: pega tu token (cada persona usa el suyo; solo se guarda en este móvil) y pulsa «Probar conexión».\n\n" +
+        "Botón «CardTrader» de Inicio: tu stock por juego y edición. Mantén pulsada o toca una carta para cambiar precio y cantidad o borrarla.\n" +
+        "Autoprecio: eliges posición (1.ª–4.ª), si comparas solo con CardTrader Zero, el idioma y reglas por tramos de precio. «Revisar» te enseña cada cambio (precio viejo → nuevo) antes de aplicarlo; los cambios muy grandes ⚠ vienen sin marcar.",
+    "Base de cartas en el móvil" to
+        "⚙ → «Base de cartas (descargadas)»: muestra qué juegos tienes descargados. Con la base el escaneo es mucho más rápido y funciona sin internet. Al abrir la app te avisa si hay cartas, ediciones o mazos nuevos, y tú eliges «Descargar ahora» o «Más tarde». Solo se baja lo que falta.",
+    "Copia de seguridad y actualizaciones" to
+        "⚙ → «Copia de seguridad y actualizaciones»: activa la copia automática en Documentos/TCGScanner (sobrevive a desinstalar) y comprueba si hay una versión nueva de la app.",
+    "Precios" to
+        "⚙ → «Precios»: elige si el precio de referencia es el de Cardmarket o el mínimo de CardTrader Zero.",
+    "Si algo falla" to
+        "⚙ → «Registro de la app (logs)»: muestra lo que ha hecho la app (descargas, búsquedas, errores). Con «Compartir» puedes enviar el texto para que se pueda revisar.",
+)
+
+@Composable
+fun HelpDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Manual de la app") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                HELP.forEachIndexed { i, (title, body) ->
+                    if (i > 0) Pad(12)
+                    Text(title, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Amber)
+                    Pad(2)
+                    Text(body, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
 }
