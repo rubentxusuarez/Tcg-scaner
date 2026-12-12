@@ -98,6 +98,8 @@ class ScanTracker {
     /** Carta recién añadida: no se vuelve a leer hasta que salga de la cámara (o aparezca otra). */
     var mustLeave = ""
     var mustLeaveQ: ScanQuery? = null
+    /** La carta ya añadida: sirve para reconocerla aunque el OCR la lea por nombre en vez de por código. */
+    var mustLeaveCard: Card? = null
     var absentFrames = 0
     /** Lecturas seguidas de una carta distinta mientras la anterior debe salir. */
     var otherKey = ""
@@ -116,6 +118,23 @@ fun sameCard(a: ScanQuery, b: ScanQuery): Boolean {
         return a.number.isNotBlank() && a.number == b.number && (a.set == b.set || a.lang == b.lang)
     }
     return false
+}
+
+/** ¿Lo leído corresponde a esta carta ya guardada? (por número o por nombre) */
+fun matchesCard(q: ScanQuery, c: Card): Boolean {
+    if (q.game != c.game) return false
+    return when (q) {
+        is ScanQuery.ByCode -> {
+            val n = c.number.lowercase()
+            (q.code.isNotBlank() && q.code.lowercase() == n) ||
+                (q.number.isNotBlank() && q.number.lowercase().trimStart('0') == n.trimStart('0') &&
+                    (q.set.equals(c.setCode, true) || q.set.isBlank()))
+        }
+        is ScanQuery.ByName -> {
+            val n = q.name.trim().lowercase()
+            n.isNotEmpty() && (n == c.name.lowercase() || n == c.oracleName.lowercase() || n == c.cmName.lowercase())
+        }
+    }
 }
 
 /** Pasa fotogramas de la cámara al OCR de ML Kit, como mucho ~3 por segundo. */
@@ -210,9 +229,10 @@ private fun Scanner(vm: AppViewModel) {
     LaunchedEffect(vm.game) { status = ScanStatus.Searching; tracker.pendingKey = "" }
 
     /** Tras añadir o descartar: volver a la cámara; esa carta no cuenta hasta que se retire. */
-    fun resumeAfter(q: ScanQuery, added: String?) {
+    fun resumeAfter(q: ScanQuery, added: String?, card: Card? = null) {
         tracker.mustLeave = q.key
         tracker.mustLeaveQ = q
+        tracker.mustLeaveCard = card
         tracker.absentFrames = 0
         tracker.otherKey = ""
         tracker.otherCount = 0
@@ -258,11 +278,12 @@ private fun Scanner(vm: AppViewModel) {
             val prev = tracker.mustLeaveQ
             when {
                 // Sigue la misma carta (aunque el OCR la lea un poco distinta por el movimiento): se ignora
-                found != null && prev != null && sameCard(found, prev) -> { tracker.absentFrames = 0; tracker.otherCount = 0; return }
+                found != null && ((prev != null && sameCard(found, prev)) ||
+                    tracker.mustLeaveCard?.let { matchesCard(found, it) } == true) -> { tracker.absentFrames = 0; tracker.otherCount = 0; return }
                 found == null -> {
                     // Hace falta que la carta falte unas 2 s seguidas para considerar que la han quitado
-                    if (++tracker.absentFrames < 6) return
-                    tracker.mustLeave = ""; tracker.mustLeaveQ = null; skipped = false; return
+                    if (++tracker.absentFrames < 10) return
+                    tracker.mustLeave = ""; tracker.mustLeaveQ = null; tracker.mustLeaveCard = null; skipped = false; return
                 }
                 else -> {
                     // Otra carta distinta: tiene que leerse 3 veces seguidas para no saltar por un fallo de OCR
@@ -295,7 +316,7 @@ private fun Scanner(vm: AppViewModel) {
             } else if (autoAdd) {
                 val lang = detectedLanguage(q) ?: vm.lastLanguage(game)
                 vm.addPending(CollectionEntry(cards.first(), 1, (q as? ScanQuery.ByCode)?.foil == true, 0L, "", null, lang, vm.lastCondition()))
-                resumeAfter(q, cards.first().name)
+                resumeAfter(q, cards.first().name, cards.first())
             } else {
                 status = ScanStatus.Found(q, cards, added = false)
             }
@@ -403,7 +424,7 @@ private fun Scanner(vm: AppViewModel) {
                             onConfirm = { entry ->
                                 vm.addPending(entry)
                                 vm.rememberScanChoice(entry.card.game, entry.language, entry.condition)
-                                resumeAfter(st.query, (if (entry.quantity > 1) "${entry.quantity}× " else "") + entry.card.name)
+                                resumeAfter(st.query, (if (entry.quantity > 1) "${entry.quantity}× " else "") + entry.card.name, entry.card)
                             },
                             onSkip = { resumeAfter(st.query, null) },
                             onOpen = { c -> vm.open(Route.CardDetail(c)) },
