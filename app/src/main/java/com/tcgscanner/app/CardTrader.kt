@@ -305,7 +305,7 @@ object CardTrader {
         // Último intento, por el id de Cardmarket (el mismo que usa el CSV de la web) o el de Scryfall:
         // se miran las ediciones que se parecen o son de promociones, aunque su código no coincida.
         if (card.game == Game.MTG && (card.cardmarketId != null || card.apiId.isNotBlank())) {
-            val tried = (candidates.map { it.id } + all.filter { it.id !in candidates.map { c -> c.id } }.take(0).map { it.id }).toSet()
+            val skip = candidates.map { it.id }.toSet()
             val hint0 = norm(card.setName.substringBefore(" ")).take(8)
             val core = card.setCode.lowercase().removePrefix("p").removePrefix("t")
             fun rank(e: Exp): Int = when {
@@ -313,7 +313,7 @@ object CardTrader {
                 e.name.contains("promo", true) || e.code.startsWith("p", true) -> 1
                 else -> 2
             }
-            val order = all.filter { it.id !in tried }.filter { rank(it) < 2 }.sortedBy { rank(it) }.take(250)
+            val order = all.filter { it.id !in skip }.filter { rank(it) < 2 }.sortedBy { rank(it) }.take(250)
             for (exp in order) {
                 val bps = blueprints(token, exp.id)
                 val hit = bps.firstOrNull { card.apiId.isNotBlank() && it.scryfallId.equals(card.apiId, true) }
