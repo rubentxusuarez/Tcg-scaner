@@ -79,8 +79,8 @@ fun HomeScreen(vm: AppViewModel) {
                     DropdownMenu(expanded = gear, onDismissRequest = { gear = false }) {
                         DropdownMenuItem(text = { Text("Copia de seguridad y actualizaciones") },
                             onClick = { gear = false; settings = true })
-                        DropdownMenuItem(text = { Text(vm.cardBaseLabel()) },
-                            onClick = { gear = false; vm.downloadCardBase() })
+                        DropdownMenuItem(text = { Text("Base de cartas (descargadas)") },
+                            onClick = { gear = false; vm.showBase = true })
                         DropdownMenuItem(
                             text = { Text(if (vm.ctPriceRef) "Precios: CardTrader Zero ✓ (pasar a Cardmarket)" else "Precios: Cardmarket ✓ (pasar a CardTrader Zero)") },
                             onClick = {

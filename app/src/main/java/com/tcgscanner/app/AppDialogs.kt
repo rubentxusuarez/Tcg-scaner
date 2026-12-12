@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.launch
@@ -48,6 +49,7 @@ fun AppDialogs(vm: AppViewModel) {
     vm.lastCrash?.let { CrashDialog(it) { vm.clearCrash() } }
     if (vm.showCt) CtConnectDialog(vm) { vm.showCt = false }
     if (vm.showLog) LogDialog { vm.showLog = false }
+    if (vm.showBase) CardBaseDialog(vm) { vm.showBase = false }
     if (vm.showCtAuto) CtAutoPriceDialog(vm) { vm.showCtAuto = false }
     if (inc != null) IncomingDialog(vm, inc.first, inc.second)
     else if (news != null) WhatsNewDialog(news) { vm.whatsNew = null }
@@ -352,5 +354,48 @@ fun LogDialog(onDismiss: () -> Unit) {
                 TextButton(onClick = onDismiss) { Text("Cerrar") }
             }
         },
+    )
+}
+
+@Composable
+fun CardBaseDialog(vm: AppViewModel, onDismiss: () -> Unit) {
+    val fmt = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+    fun date(t: Long) = if (t > 0) fmt.format(java.util.Date(t)) else "nunca"
+    val busy = MtgLocal.busy || GamesLocal.busy
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Base de cartas en el móvil") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Magic", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text(
+                    if (MtgLocal.ready) "✓ ${MtgLocal.count} cartas · ${MtgLocal.setCount} ediciones · actualizada ${date(MtgLocal.savedAt)}"
+                    else "✗ No descargada",
+                    color = if (MtgLocal.ready) Color.Unspecified else Down,
+                )
+                GamesLocal.games.forEach { g ->
+                    Pad(8)
+                    Text(g.label, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    val (cards, sets) = GamesLocal.summary[g] ?: (0 to 0)
+                    val total = GamesLocal.totalSets(g)
+                    Text(
+                        if (cards > 0) "✓ $cards cartas · $sets" + (if (total > 0) "/$total" else "") + " ediciones"
+                        else "✗ No descargada",
+                        color = if (cards > 0 && (total == 0 || sets >= total)) Color.Unspecified else Down,
+                    )
+                }
+                Pad(8)
+                val st = MtgLocal.status.ifBlank { GamesLocal.status }
+                if (busy) Text("⬇ " + st.ifBlank { "Descargando…" }, color = Amber)
+                else if (st.isNotBlank()) Text(st, color = Muted, style = MaterialTheme.typography.bodySmall)
+                Pad(4)
+                Text("Al pulsar «Descargar lo que falta» solo se bajan las ediciones que no están guardadas.",
+                    color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = { vm.downloadCardBase() }) { Text("Descargar lo que falta") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
 }
