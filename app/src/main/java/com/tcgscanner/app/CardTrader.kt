@@ -280,11 +280,29 @@ object CardTrader {
             card.cardmarketId?.let { cm -> bps.firstOrNull { cm in it.cmIds }?.let { return@io it } }
         }
         // Último recurso: mismo nombre dentro de la edición encontrada (solo si es único)
+        val n = norm(card.oracleName.ifBlank { card.name })
         if (candidates.isNotEmpty()) {
-            val n = norm(card.oracleName.ifBlank { card.name })
             val same = candidates.flatMap { blueprints(token, it.id) }.filter { norm(it.name) == n }
             if (same.size == 1) return@io same.first()
         }
+        // Promos y ediciones especiales (PECL, PMH3...): CardTrader suele tenerlas dentro de la edición normal
+        if (card.game == Game.MTG) {
+            val baseCode = card.setCode.lowercase().removePrefix("p").removePrefix("t")
+            val baseName = norm(card.setName.replace(Regex("(?i)\\s*(promos?|tokens?|commander)\\s*$"), ""))
+            val parents = all.filter { (baseCode.length >= 2 && it.code.equals(baseCode, true) && !candidates.contains(it)) ||
+                (baseName.length >= 4 && norm(it.name) == baseName && !candidates.contains(it)) }
+            for (exp in parents) {
+                val bps = blueprints(token, exp.id)
+                if (card.apiId.isNotBlank()) bps.firstOrNull { it.scryfallId.equals(card.apiId, true) }?.let { return@io it }
+                card.cardmarketId?.let { cm -> bps.firstOrNull { cm in it.cmIds }?.let { return@io it } }
+            }
+            val same = parents.flatMap { blueprints(token, it.id) }.filter { norm(it.name) == n }
+            if (same.size == 1) {
+                AppLog.i("cardtrader", "${card.name} (${card.setCode}): sin edición propia en CardTrader, se usa la normal")
+                return@io same.first()
+            }
+        }
+        AppLog.i("cardtrader", "No encontrada: ${card.name} (${card.setCode} ${card.number}) · ${candidates.size} ediciones candidatas")
         null
     }
 

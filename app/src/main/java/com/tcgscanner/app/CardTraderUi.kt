@@ -1068,8 +1068,8 @@ fun CtUploadDialog(
                     TextButton(enabled = !uploading && selectable.isNotEmpty(), onClick = { selectable.forEach { it.include = !all } }) {
                         Text(if (all) "Ninguna" else "Todas")
                     }
-                    TextButton(enabled = !uploading && readyCount > 0, onClick = { autoprice() }) { Text("Autopreciar marcadas") }
-                    TextButton(enabled = !uploading, onClick = { vm.showCtAuto = true }) { Text("Ajustes") }
+                    TextButton(enabled = !uploading && readyCount > 0, onClick = { autoprice() }) { Text("Autoprecio", maxLines = 1, softWrap = false) }
+                    TextButton(enabled = !uploading, onClick = { vm.showCtAuto = true }) { Text("Ajustes", maxLines = 1, softWrap = false) }
                 }
                 autoMsg?.let { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall) }
                 if (rows.isEmpty()) Text("No quedan cartas por subir.", color = Muted)
