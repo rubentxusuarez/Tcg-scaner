@@ -101,14 +101,20 @@ object Look {
     fun setDim(v: Float) { dim = v; prefs?.edit()?.putFloat("dim", v)?.apply() }
 
     /** Copia la imagen elegida al almacenamiento de la app (la galería puede borrarla o moverla). */
-    fun setBg(ctx: Context, tab: Tab, uri: Uri): Boolean = try {
-        val out = File(dir ?: return false, "fondo_${tab.name}_${System.currentTimeMillis()}.jpg")
-        ctx.contentResolver.openInputStream(uri)?.use { i -> out.outputStream().use { o -> i.copyTo(o) } } ?: return false
-        bg.remove(tab.name)?.let { File(it).delete() }
-        bg[tab.name] = out.absolutePath
-        prefs?.edit()?.putString("bg_${tab.name}", out.absolutePath)?.apply()
-        true
-    } catch (_: Exception) { false }
+    fun setBg(ctx: Context, tab: Tab, uri: Uri): Boolean {
+        try {
+            val d = dir ?: return false
+            val out = File(d, "fondo_${tab.name}_${System.currentTimeMillis()}.jpg")
+            val input = ctx.contentResolver.openInputStream(uri) ?: return false
+            input.use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+            bg.remove(tab.name)?.let { File(it).delete() }
+            bg[tab.name] = out.absolutePath
+            prefs?.edit()?.putString("bg_${tab.name}", out.absolutePath)?.apply()
+            return true
+        } catch (_: Exception) {
+            return false
+        }
+    }
 
     fun clearBg(tab: Tab) {
         bg.remove(tab.name)?.let { File(it).delete() }
