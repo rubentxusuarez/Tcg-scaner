@@ -153,6 +153,8 @@ object LifeStore {
     var keepOn by mutableStateOf(true)
     var vibrate by mutableStateOf(true)
     var hideBars by mutableStateOf(false)
+    /** Pantalla en horizontal (Naruto Mythos: el móvil se pone de lado en la mesa). */
+    var landscape by mutableStateOf(false)
     val mana = mutableStateListOf(0, 0, 0, 0, 0, 0, 0)   // W U B R G C y tormenta
     val history = mutableStateListOf<LifeHist>()
 
@@ -168,6 +170,7 @@ object LifeStore {
             round = o.optInt("round", 1); edge = o.optInt("edge", 0)
             cmdLoss = o.optBoolean("cmdLoss", true); keepOn = o.optBoolean("keepOn", true)
             vibrate = o.optBoolean("vibrate", true); hideBars = o.optBoolean("hideBars", false)
+            landscape = o.optBoolean("landscape", preset == "naruto")
             o.optJSONArray("mana")?.let { a -> for (i in 0 until minOf(a.length(), mana.size)) mana[i] = a.optInt(i) }
             o.optJSONArray("hist")?.let { a ->
                 for (i in 0 until a.length()) a.optJSONObject(i)?.let { h ->
@@ -185,7 +188,7 @@ object LifeStore {
 
     fun save() {
         val o = JSONObject().put("preset", preset).put("round", round).put("edge", edge)
-            .put("cmdLoss", cmdLoss).put("keepOn", keepOn).put("vibrate", vibrate).put("hideBars", hideBars)
+            .put("cmdLoss", cmdLoss).put("keepOn", keepOn).put("vibrate", vibrate).put("hideBars", hideBars).put("landscape", landscape)
             .put("sq", JSONArray().also { a -> squares.forEach { a.put(it.json()) } })
             .put("mana", JSONArray().also { a -> mana.forEach { a.put(it) } })
             .put("hist", JSONArray().also { a ->
@@ -196,6 +199,7 @@ object LifeStore {
 
     fun choosePreset(key: String) {
         preset = key
+        landscape = key == "naruto"
         squares.clear(); squares.addAll(p.make(p.defaultCount))
         clearExtras(); save()
     }
@@ -328,6 +332,14 @@ fun LifeScreen(vm: AppViewModel) {
             ctl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         }
         onDispose { ctl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+    DisposableEffect(LifeStore.landscape) {
+        val act = ctx as? android.app.Activity
+        act?.requestedOrientation = if (LifeStore.landscape) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        onDispose {
+            if (act != null && !act.isChangingConfigurations) act.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
     }
     var dialog by remember { mutableStateOf("") }
     var editing by remember { mutableIntStateOf(-1) }
@@ -769,6 +781,7 @@ private fun LifeSettingsDialog(onDismiss: () -> Unit) {
                 toggle("Mantener la pantalla encendida", LifeStore.keepOn) { LifeStore.keepOn = it }
                 toggle("Vibrar al tocar", LifeStore.vibrate) { LifeStore.vibrate = it }
                 toggle("Ocultar barras del sistema", LifeStore.hideBars) { LifeStore.hideBars = it }
+                toggle("Pantalla en horizontal (móvil de lado en la mesa)", LifeStore.landscape) { LifeStore.landscape = it }
                 Pad(8)
                 Text(
                     "Toca el nombre de un cuadrado para cambiar su nombre, color, valor inicial o meta. " +
