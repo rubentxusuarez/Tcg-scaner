@@ -937,15 +937,18 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, suggested: Long? 
 /** Las 4 ofertas más baratas; al tocar una, te pones justo por debajo. */
 @Composable
 private fun PositionChips(offers: List<CardTrader.Offer>, onPick: (Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         CardTrader.levels(offers).take(4).forEachIndexed { i, (cents, sellers) ->
             Column(
-                Modifier.clip(RoundedCornerShape(10.dp)).background(Panel2).clickable { onPick(i) }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Panel2).clickable { onPick(i) }
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("${i + 1}.º" + if (sellers > 1) " ($sellers)" else "", color = Muted, fontSize = 10.sp)
-                Text(euros(cents), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "${i + 1}.º" + if (sellers > 1) " ($sellers)" else "", color = Muted, fontSize = 10.sp,
+                    maxLines = 1, softWrap = false,
+                )
+                Text(euros(cents), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
         }
     }
