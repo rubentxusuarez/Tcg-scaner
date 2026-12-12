@@ -309,7 +309,8 @@ private fun Scanner(vm: AppViewModel) {
         if (q.key == tracker.pendingKey) tracker.pendingCount++ else {
             tracker.pendingKey = q.key; tracker.pendingCount = 1
         }
-        if (tracker.pendingCount < 2) return
+        // Por código bastan 2 lecturas iguales; por nombre (más fácil de confundir con texto cualquiera), 3
+        if (tracker.pendingCount < (if (q is ScanQuery.ByName) 3 else 2)) return
 
         status = ScanStatus.Looking(q)
         scope.launch {

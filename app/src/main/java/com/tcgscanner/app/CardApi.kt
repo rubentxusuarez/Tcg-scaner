@@ -255,10 +255,42 @@ object CardApi {
 
     private fun mtgFuzzy(name: String): List<Card> {
         MtgLocal.byName(name)?.let { return listOf(it) }
+        // Solo se acepta si el nombre devuelto se parece de verdad a lo leído: así un teclado o un
+        // texto cualquiera no acaba convertido en una carta parecida.
         val o = getJson("https://api.scryfall.com/cards/named?fuzzy=${enc(name)}") as? JSONObject
-        if (o != null && o.optString("object") == "card") return listOf(mtgCard(o))
+        if (o != null && o.optString("object") == "card") {
+            val c = mtgCard(o)
+            return if (nameClose(name, c)) listOf(c) else emptyList()
+        }
         // Puede ser una carta en otro idioma: búsqueda por nombre impreso
-        return mtgSearch("\"$name\" lang:any").take(1)
+        return mtgSearch("\"$name\" lang:any").filter { nameClose(name, it) }.take(1)
+    }
+
+    private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
+    private fun nameClose(read: String, c: Card): Boolean {
+        val r = norm(read)
+        if (r.length < 4) return false
+        return listOf(c.name, c.oracleName, c.name.substringBefore(" // "), c.oracleName.substringBefore(" // "))
+            .filter { it.isNotBlank() }
+            .any { cand ->
+                val t = norm(cand)
+                levenshtein(r, t) <= maxOf(1, t.length / 6)
+            }
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        if (a == b) return 0
+        var prev = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1)
+            cur[0] = i
+            for (j in 1..b.length) {
+                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+            }
+            prev = cur
+        }
+        return prev[b.length]
     }
 
     private fun mtgSearch(q: String): List<Card> =
