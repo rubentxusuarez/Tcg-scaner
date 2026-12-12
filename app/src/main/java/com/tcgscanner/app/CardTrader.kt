@@ -326,6 +326,16 @@ object CardTrader {
         }
         val hint = norm(card.setName.substringBefore(" ")).take(8)
         val near = all.filter { hint.length >= 3 && (norm(it.name).contains(hint) || it.code.equals(card.setCode, true)) }.take(6)
+        if (card.game == Game.MTG) runCatching {
+            val nn = norm(card.oracleName.ifBlank { card.name })
+            val exps = (candidates + near + all.filter { e -> e.code.equals(card.setCode.lowercase().removePrefix("p"), true) }).distinct().take(5)
+            for (e in exps) {
+                val b = blueprints(token, e.id)
+                val m = b.filter { norm(it.name) == nn }
+                AppLog.i("cardtrader", "  diag ${e.code}:${e.name}: ${b.size} cartas, ${b.count { it.cmIds.isNotEmpty() }} con id Cardmarket, " +
+                    "mismo nombre: ${m.map { "bp${it.id} cm${it.cmIds.take(3)} sf${it.scryfallId.take(8)}" }} · buscado cm=${card.cardmarketId}")
+            }
+        }
         AppLog.i("cardtrader", "No encontrada: ${card.name} (${card.setCode} ${card.number}, id ${card.apiId.take(8)}) · " +
             "candidatas ${candidates.map { it.code + ":" + it.name }} · parecidas ${near.map { it.code + ":" + it.name }}")
         null
