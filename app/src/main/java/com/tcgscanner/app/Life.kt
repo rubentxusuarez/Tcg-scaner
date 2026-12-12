@@ -132,7 +132,7 @@ val LIFE_PRESETS: List<LifePreset> = listOf(
     },
     LifePreset("naruto", "Naruto Mythos", false, 4..4, 4) { _ ->
         listOf(
-            Sq("J1 · Puntos de misión", 0, 0, NARUTO_PTS[0]), Sq("J2 · Puntos de misión", 0, 0, NARUTO_PTS[1]),
+            Sq("J1 · Puntos", 0, 0, NARUTO_PTS[0]), Sq("J2 · Puntos", 0, 0, NARUTO_PTS[1]),
             Sq("J1 · Chakra", 5, 5, CHAKRA, perRound = true), Sq("J2 · Chakra", 5, 5, CHAKRA, perRound = true),
         )
     },
@@ -176,6 +176,7 @@ object LifeStore {
             }
         }
         if (squares.isEmpty()) squares.addAll(p.make(p.defaultCount))
+        for (k in squares.indices) if (squares[k].label.endsWith(" · Puntos de misión")) squares[k] = squares[k].copy(label = squares[k].label.replace(" · Puntos de misión", " · Puntos"))
         if (preset == "naruto" && squares.size == 4 && squares[2].color == col(0) && squares[3].color == col(1)) {
             val d = p.make(4)
             for (i in 0 until 4) squares[i] = squares[i].copy(color = d[i].color)

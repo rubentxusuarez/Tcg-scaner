@@ -99,7 +99,7 @@ fun App(vm: AppViewModel = viewModel()) {
                                 Tab.SCAN -> Icon(painterResource(R.drawable.ic_scan), null)
                             }
                         },
-                        label = { Text(t.label, maxLines = 1, fontSize = 10.sp, softWrap = false) },
+                        label = { Text(t.label, maxLines = 1, fontSize = 9.sp, letterSpacing = (-0.3).sp, softWrap = false) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Amber, selectedTextColor = Amber,
                             indicatorColor = Amber.copy(alpha = 0.22f),
