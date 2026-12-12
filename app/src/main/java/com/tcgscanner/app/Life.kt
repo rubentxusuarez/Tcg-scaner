@@ -105,6 +105,11 @@ val LIFE_COLORS: List<Int> = listOf(
 
 private fun col(i: Int) = LIFE_COLORS[i % LIFE_COLORS.size]
 
+/** Naruto Mythos: chakra en azul y puntos de misión en otros colores. */
+private val CHAKRA = 0xFF8FC1F0.toInt()
+private val NARUTO_PTS = listOf(0xFFF5C9A8.toInt(), 0xFFB8DCC4.toInt())
+private val EDGE_COLOR = Color(0xFFFF8F00)
+
 val LIFE_PRESETS: List<LifePreset> = listOf(
     LifePreset("commander", "Commander", true, 2..6, 4) { n ->
         (0 until n).map { Sq("Jugador ${it + 1}", 40, 40, col(it), cmd = List(n) { 0 }) }
@@ -120,8 +125,8 @@ val LIFE_PRESETS: List<LifePreset> = listOf(
     },
     LifePreset("naruto", "Naruto Mythos", false, 4..4, 4) { _ ->
         listOf(
-            Sq("J1 · Puntos de misión", 0, 0, col(0)), Sq("J2 · Puntos de misión", 0, 0, col(1)),
-            Sq("J1 · Chakra", 5, 5, col(0), perRound = true), Sq("J2 · Chakra", 5, 5, col(1), perRound = true),
+            Sq("J1 · Puntos de misión", 0, 0, NARUTO_PTS[0]), Sq("J2 · Puntos de misión", 0, 0, NARUTO_PTS[1]),
+            Sq("J1 · Chakra", 5, 5, CHAKRA, perRound = true), Sq("J2 · Chakra", 5, 5, CHAKRA, perRound = true),
         )
     },
     LifePreset("libre", "Libre", false, 1..6, 2) { n ->
@@ -164,6 +169,10 @@ object LifeStore {
             }
         }
         if (squares.isEmpty()) squares.addAll(p.make(p.defaultCount))
+        if (preset == "naruto" && squares.size == 4 && squares[2].color == col(0) && squares[3].color == col(1)) {
+            val d = p.make(4)
+            for (i in 0 until 4) squares[i] = squares[i].copy(color = d[i].color)
+        }
     }
 
     fun save() {
@@ -297,7 +306,9 @@ fun LifeScreen(vm: AppViewModel) {
     }
     var dialog by remember { mutableStateOf("") }
     var editing by remember { mutableIntStateOf(-1) }
-    val rows = lifeRows(LifeStore.squares.size)
+    // Naruto Mythos: el móvil va a un lado y los dos jugadores lo ven desde el mismo sitio
+    val rows = if (LifeStore.preset == "naruto" && LifeStore.squares.size == 4)
+        listOf(listOf(0 to 0, 1 to 0), listOf(2 to 0, 3 to 0)) else lifeRows(LifeStore.squares.size)
     val toolbarAt = if (rows.size <= 1) -1 else rows.size / 2
     Column(Modifier.fillMaxSize().background(Color.Black).padding(4.dp)) {
         rows.forEachIndexed { ri, row ->
@@ -365,9 +376,13 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
     }
     val won = sq.goal > 0 && sq.value >= sq.goal
     val dead = p.magic && (sq.value <= 0 || sq.poison >= 10 || sq.cmd.any { it >= 21 })
+    val hasEdge = p.key == "naruto" && !sq.perRound && LifeStore.edge == i
     BoxWithConstraints(
         Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Color(sq.color))
-            .then(if (won) Modifier.border(4.dp, Color(0xFF2E7D32), RoundedCornerShape(22.dp)) else Modifier),
+            .then(
+                if (hasEdge) Modifier.border(6.dp, EDGE_COLOR, RoundedCornerShape(22.dp))
+                else if (won) Modifier.border(4.dp, Color(0xFF2E7D32), RoundedCornerShape(22.dp)) else Modifier
+            ),
     ) {
         val big = with(LocalDensity.current) { (minOf(maxWidth, maxHeight) * 0.40f).toSp() }
         Row(Modifier.fillMaxSize()) {
@@ -395,7 +410,10 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
                 color = if (dead) Color(0xFFB71C1C) else Ink,
             )
             if (sq.goal > 0) Text(if (won) "¡Llega a ${sq.goal}!" else "de ${sq.goal}", color = Ink.copy(alpha = 0.7f), fontSize = 14.sp)
-            if (p.key == "naruto" && sq.perRound && LifeStore.edge == (i % 2)) Text("⚡ Edge", color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            if (hasEdge) Box(
+                Modifier.padding(top = 4.dp).clip(RoundedCornerShape(14.dp)).background(EDGE_COLOR)
+                    .clickable { LifeStore.toggleEdge() }.padding(horizontal = 16.dp, vertical = 6.dp),
+            ) { Text("⚡ EDGE", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 22.sp) }
         }
         if (p.magic) {
             Row(
