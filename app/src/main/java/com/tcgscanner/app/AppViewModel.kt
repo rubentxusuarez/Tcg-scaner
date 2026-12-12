@@ -33,7 +33,7 @@ sealed class Route {
 
 const val BACKUP_NAME = "tcgscanner_copia.json"
 
-enum class Tab(val label: String) { HOME("Inicio"), SEARCH("Buscar"), COLLECTION("Colección"), DECKS("Mazos"), SCAN("Escanear") }
+enum class Tab(val label: String) { HOME("Inicio"), SEARCH("Buscar"), COLLECTION("Colección"), DECKS("Mazos"), LIFE("Partida"), SCAN("Escanear") }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -47,7 +47,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun open(r: Route) { stack.add(r) }
     fun back(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); true } else false
-    fun selectTab(t: Tab) { stack.clear(); tab = t }
+    fun selectTab(t: Tab) { stack.clear(); tab = t; if (t != Tab.SCAN) rulesScan = false }
+
+    /** Escanear una carta durante una partida solo para leer sus reglas (no se añade al lote). */
+    var rulesScan by mutableStateOf(false)
 
     // ------------------------------------------------------------ Ajustes
     var game by mutableStateOf(

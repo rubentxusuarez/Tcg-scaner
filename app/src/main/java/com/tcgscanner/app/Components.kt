@@ -68,6 +68,7 @@ class TcgApp : Application(), ImageLoaderFactory {
         GamesLocal.init(this)
         AppLog.init(this)
         Look.init(this)
+        LifeStore.init(this)
         CtUploadHistory.init(this)
         PreconDecks.init(this)
     }
@@ -144,6 +145,7 @@ fun tabAccent(t: Tab): Color = when (t) {
     Tab.SEARCH -> Color(0xFF4FA3E0)   // azul
     Tab.COLLECTION -> Color(0xFF4CB963) // verde
     Tab.DECKS -> Color(0xFFE5533D)    // rojo
+    Tab.LIFE -> Color(0xFFE8708A)     // partida (rosa)
     Tab.SCAN -> Color(0xFFB08FD6)     // negro (violeta claro)
 }
 val Bg = Color(0xFF0E0E10)

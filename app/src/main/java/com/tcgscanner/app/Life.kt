@@ -1,0 +1,681 @@
+package com.tcgscanner.app
+
+import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.random.Random
+
+// ===================================================================== Datos
+
+/** Un cuadrado contador: vida, lore, puntos, chakra… Se personaliza tocando su nombre. */
+data class Sq(
+    val label: String, val value: Int, val start: Int, val color: Int,
+    val goal: Int = 0, val poison: Int = 0, val cmd: List<Int> = emptyList(), val perRound: Boolean = false,
+) {
+    fun json(): JSONObject = JSONObject().put("l", label).put("v", value).put("s", start).put("c", color).put("g", goal)
+        .put("p", poison).put("cmd", JSONArray().also { a -> cmd.forEach { a.put(it) } }).put("r", perRound)
+
+    companion object {
+        fun from(o: JSONObject): Sq {
+            val a = o.optJSONArray("cmd")
+            return Sq(
+                o.optString("l"), o.optInt("v"), o.optInt("s"), o.optInt("c"), o.optInt("g"), o.optInt("p"),
+                if (a == null) emptyList() else (0 until a.length()).map { a.optInt(it) }, o.optBoolean("r"),
+            )
+        }
+    }
+}
+
+data class LifeHist(val time: Long, val game: String, val winner: String, val result: String)
+
+class LifePreset(
+    val key: String, val name: String, val magic: Boolean, val counts: IntRange, val defaultCount: Int,
+    val make: (Int) -> List<Sq>,
+)
+
+val LIFE_COLORS: List<Int> = listOf(
+    0xFFB9D3F5, 0xFFF5C9A8, 0xFFB8DCC4, 0xFFF3C0C8, 0xFFF1E2A6, 0xFFD6C6F2, 0xFFC9CBD3, 0xFF9FD8E0,
+).map { it.toInt() }
+
+private fun col(i: Int) = LIFE_COLORS[i % LIFE_COLORS.size]
+
+val LIFE_PRESETS: List<LifePreset> = listOf(
+    LifePreset("commander", "Commander", true, 2..6, 4) { n ->
+        (0 until n).map { Sq("Jugador ${it + 1}", 40, 40, col(it), cmd = List(n) { 0 }) }
+    },
+    LifePreset("magic", "Magic 1 vs 1", true, 2..6, 2) { n ->
+        (0 until n).map { Sq("Jugador ${it + 1}", 20, 20, col(it), cmd = List(n) { 0 }) }
+    },
+    LifePreset("lorcana", "Lorcana", false, 2..4, 2) { n ->
+        (0 until n).map { Sq("Jugador ${it + 1} · Lore", 0, 0, col(it), goal = 20) }
+    },
+    LifePreset("riftbound", "Riftbound", false, 2..4, 2) { n ->
+        (0 until n).map { Sq("Jugador ${it + 1} · Puntos", 0, 0, col(it), goal = 8) }
+    },
+    LifePreset("naruto", "Naruto Mythos", false, 4..4, 4) { _ ->
+        listOf(
+            Sq("J1 · Puntos de misión", 0, 0, col(0)), Sq("J2 · Puntos de misión", 0, 0, col(1)),
+            Sq("J1 · Chakra", 5, 5, col(0), perRound = true), Sq("J2 · Chakra", 5, 5, col(1), perRound = true),
+        )
+    },
+    LifePreset("libre", "Libre", false, 1..6, 2) { n ->
+        (0 until n).map { Sq("Contador ${it + 1}", 0, 0, col(it)) }
+    },
+)
+
+/** Estado del contador de partida (se guarda en el móvil y sobrevive a cerrar la app). */
+object LifeStore {
+    private var prefs: android.content.SharedPreferences? = null
+
+    var preset by mutableStateOf("commander")
+    val squares = mutableStateListOf<Sq>()
+    var round by mutableIntStateOf(1)
+    var edge by mutableIntStateOf(0)
+    var cmdLoss by mutableStateOf(true)
+    var keepOn by mutableStateOf(true)
+    var vibrate by mutableStateOf(true)
+    var hideBars by mutableStateOf(false)
+    val mana = mutableStateListOf(0, 0, 0, 0, 0, 0, 0)   // W U B R G C y tormenta
+    val history = mutableStateListOf<LifeHist>()
+
+    val p: LifePreset get() = LIFE_PRESETS.firstOrNull { it.key == preset } ?: LIFE_PRESETS[0]
+
+    fun init(ctx: Context) {
+        val pr = ctx.getSharedPreferences("life", Context.MODE_PRIVATE)
+        prefs = pr
+        runCatching {
+            val o = JSONObject(pr.getString("state", null) ?: error("vacío"))
+            preset = o.optString("preset", "commander")
+            o.optJSONArray("sq")?.let { a -> squares.clear(); for (i in 0 until a.length()) squares += Sq.from(a.getJSONObject(i)) }
+            round = o.optInt("round", 1); edge = o.optInt("edge", 0)
+            cmdLoss = o.optBoolean("cmdLoss", true); keepOn = o.optBoolean("keepOn", true)
+            vibrate = o.optBoolean("vibrate", true); hideBars = o.optBoolean("hideBars", false)
+            o.optJSONArray("mana")?.let { a -> for (i in 0 until minOf(a.length(), mana.size)) mana[i] = a.optInt(i) }
+            o.optJSONArray("hist")?.let { a ->
+                for (i in 0 until a.length()) a.optJSONObject(i)?.let { h ->
+                    history += LifeHist(h.optLong("t"), h.optString("g"), h.optString("w"), h.optString("r"))
+                }
+            }
+        }
+        if (squares.isEmpty()) squares.addAll(p.make(p.defaultCount))
+    }
+
+    fun save() {
+        val o = JSONObject().put("preset", preset).put("round", round).put("edge", edge)
+            .put("cmdLoss", cmdLoss).put("keepOn", keepOn).put("vibrate", vibrate).put("hideBars", hideBars)
+            .put("sq", JSONArray().also { a -> squares.forEach { a.put(it.json()) } })
+            .put("mana", JSONArray().also { a -> mana.forEach { a.put(it) } })
+            .put("hist", JSONArray().also { a ->
+                history.take(200).forEach { h -> a.put(JSONObject().put("t", h.time).put("g", h.game).put("w", h.winner).put("r", h.result)) }
+            })
+        prefs?.edit()?.putString("state", o.toString())?.apply()
+    }
+
+    fun setPreset(key: String) {
+        preset = key
+        squares.clear(); squares.addAll(p.make(p.defaultCount))
+        clearExtras(); save()
+    }
+
+    /** Cambia el número de cuadrados conservando lo personalizado de los que ya estaban. */
+    fun setCount(n: Int) {
+        val base = p.make(n)
+        val list = (0 until n).map { i ->
+            squares.getOrNull(i)?.let { s -> if (p.magic) s.copy(cmd = List(n) { j -> s.cmd.getOrElse(j) { 0 } }) else s } ?: base[i]
+        }
+        squares.clear(); squares.addAll(list); save()
+    }
+
+    fun setStartAll(v: Int) {
+        for (i in squares.indices) squares[i] = squares[i].copy(start = v, value = v)
+        save()
+    }
+
+    fun change(i: Int, d: Int) {
+        val s = squares.getOrNull(i) ?: return
+        val v = s.value + d
+        squares[i] = s.copy(value = if (p.magic) v else maxOf(0, v))
+        save()
+    }
+
+    fun poison(i: Int, d: Int) {
+        val s = squares.getOrNull(i) ?: return
+        squares[i] = s.copy(poison = maxOf(0, s.poison + d)); save()
+    }
+
+    /** Daño de comandante que recibe [i] del comandante de [from]. */
+    fun cmd(i: Int, from: Int, d: Int) {
+        val s = squares.getOrNull(i) ?: return
+        val list = List(squares.size) { j -> s.cmd.getOrElse(j) { 0 } }.toMutableList()
+        val old = list[from]
+        val new = maxOf(0, old + d)
+        list[from] = new
+        squares[i] = s.copy(cmd = list, value = if (cmdLoss) s.value - (new - old) else s.value)
+        save()
+    }
+
+    fun edit(i: Int, s: Sq) { if (i in squares.indices) { squares[i] = s; save() } }
+
+    fun nextRound(d: Int) {
+        val r = (round + d).coerceIn(1, 4)
+        if (r == round) return
+        round = r
+        if (d > 0) for (i in squares.indices) if (squares[i].perRound) squares[i] = squares[i].copy(value = squares[i].start)
+        save()
+    }
+
+    fun toggleEdge() { edge = if (edge == 0) 1 else 0; save() }
+
+    private fun clearExtras() {
+        round = 1
+        edge = Random.nextInt(2)
+        for (i in mana.indices) mana[i] = 0
+    }
+
+    /** Apunta la partida en el historial (ganador: índice, -1 empate, null sin ganador) y la empieza de nuevo. */
+    fun reset(winner: Int?) {
+        val w = when (winner) {
+            null -> ""
+            -1 -> "Empate"
+            else -> squares.getOrNull(winner)?.label.orEmpty()
+        }
+        history.add(0, LifeHist(System.currentTimeMillis(), p.name, w, squares.joinToString(" · ") { "${it.label} ${it.value}" }))
+        while (history.size > 200) history.removeAt(history.size - 1)
+        for (i in squares.indices) squares[i] = squares[i].copy(value = squares[i].start, poison = 0, cmd = squares[i].cmd.map { 0 })
+        clearExtras()
+        save()
+    }
+
+    fun clearHistory() { history.clear(); save() }
+}
+
+// ===================================================================== Pantalla
+
+/** Gira el contenido 90/180/270° ocupando el hueco correcto (para que cada jugador lo lea desde su lado). */
+private fun Modifier.rotated(deg: Int): Modifier = when (deg % 360) {
+    0 -> this
+    180 -> this.graphicsLayer { rotationZ = 180f }
+    else -> this.layout { m, c ->
+        val pl = m.measure(Constraints(c.minHeight, c.maxHeight, c.minWidth, c.maxWidth))
+        layout(pl.height, pl.width) {
+            pl.placeWithLayer((pl.height - pl.width) / 2, (pl.width - pl.height) / 2) { rotationZ = deg.toFloat() }
+        }
+    }
+}
+
+/** Filas de cuadrados: (índice, giro). */
+private fun lifeRows(n: Int): List<List<Pair<Int, Int>>> = when {
+    n <= 1 -> listOf(listOf(0 to 0))
+    n == 2 -> listOf(listOf(0 to 180), listOf(1 to 0))
+    else -> (0 until n step 2).map { k -> if (k + 1 < n) listOf(k to 90, k + 1 to 270) else listOf(k to 0) }
+}
+
+private val Ink = Color(0xFF15161A)
+
+@Composable
+fun LifeScreen(vm: AppViewModel) {
+    val view = LocalView.current
+    val ctx = LocalContext.current
+    DisposableEffect(LifeStore.keepOn) {
+        view.keepScreenOn = LifeStore.keepOn
+        onDispose { view.keepScreenOn = false }
+    }
+    DisposableEffect(LifeStore.hideBars) {
+        val win = (ctx as? android.app.Activity)?.window
+        val ctl = win?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        if (LifeStore.hideBars && ctl != null) {
+            ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { ctl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+    var dialog by remember { mutableStateOf("") }
+    var editing by remember { mutableIntStateOf(-1) }
+    val rows = lifeRows(LifeStore.squares.size)
+    val toolbarAt = if (rows.size <= 1) -1 else rows.size / 2
+    Column(Modifier.fillMaxSize().background(Color.Black).padding(4.dp)) {
+        rows.forEachIndexed { ri, row ->
+            if (ri == toolbarAt) LifeToolbar(vm) { dialog = it }
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                row.forEach { (i, rot) ->
+                    Box(Modifier.weight(1f).fillMaxHeight().padding(3.dp).rotated(rot)) { SquarePanel(i) { editing = i } }
+                }
+            }
+        }
+        if (toolbarAt < 0) LifeToolbar(vm) { dialog = it }
+    }
+    if (editing >= 0) EditSquareDialog(editing) { editing = -1 }
+    when (dialog) {
+        "reset" -> ResetDialog { dialog = "" }
+        "hist" -> LifeHistoryDialog { dialog = "" }
+        "dice" -> DiceDialog { dialog = "" }
+        "mana" -> ManaDialog { dialog = "" }
+        "settings" -> LifeSettingsDialog { dialog = "" }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ToolBtn(text: String, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(20.dp)).border(1.5.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = Color.White, fontSize = 16.sp, maxLines = 1) }
+}
+
+@Composable
+private fun LifeToolbar(vm: AppViewModel, open: (String) -> Unit) {
+    val p = LifeStore.p
+    Row(
+        Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ToolBtn("↻") { open("reset") }
+        if (p.key == "naruto") {
+            ToolBtn("Ronda ${LifeStore.round}/4", onLong = { LifeStore.nextRound(-1) }) { LifeStore.nextRound(1) }
+            ToolBtn("Edge J${LifeStore.edge + 1}") { LifeStore.toggleEdge() }
+        }
+        ToolBtn("🕑") { open("hist") }
+        if (p.magic) ToolBtn("💧") { open("mana") }
+        ToolBtn("🎲") { open("dice") }
+        ToolBtn("🔍") { vm.selectTab(Tab.SCAN); vm.rulesScan = true }
+        ToolBtn("⚙") { open("settings") }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SquarePanel(i: Int, onEdit: () -> Unit) {
+    val sq = LifeStore.squares.getOrNull(i) ?: return
+    val p = LifeStore.p
+    val haptic = LocalHapticFeedback.current
+    var recent by remember { mutableIntStateOf(0) }
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tick) { if (tick > 0) { delay(1500); recent = 0 } }
+    fun bump(d: Int) {
+        LifeStore.change(i, d); recent += d; tick++
+        if (LifeStore.vibrate) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+    val won = sq.goal > 0 && sq.value >= sq.goal
+    val dead = p.magic && (sq.value <= 0 || sq.poison >= 10 || sq.cmd.any { it >= 21 })
+    BoxWithConstraints(
+        Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Color(sq.color))
+            .then(if (won) Modifier.border(4.dp, Color(0xFF2E7D32), RoundedCornerShape(22.dp)) else Modifier),
+    ) {
+        val big = with(LocalDensity.current) { (minOf(maxWidth, maxHeight) * 0.40f).toSp() }
+        Row(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.weight(1f).fillMaxHeight().combinedClickable(onClick = { bump(-1) }, onLongClick = { bump(-5) }),
+                contentAlignment = Alignment.CenterStart,
+            ) { Text("−", fontSize = 40.sp, color = Ink, modifier = Modifier.padding(start = 18.dp)) }
+            Box(
+                Modifier.weight(1f).fillMaxHeight().combinedClickable(onClick = { bump(1) }, onLongClick = { bump(5) }),
+                contentAlignment = Alignment.CenterEnd,
+            ) { Text("+", fontSize = 40.sp, color = Ink, modifier = Modifier.padding(end = 18.dp)) }
+        }
+        // Nombre (tocar para personalizar)
+        Box(
+            Modifier.align(Alignment.TopCenter).padding(top = 10.dp).clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.55f)).clickable(onClick = onEdit).padding(horizontal = 12.dp, vertical = 5.dp),
+        ) { Text(sq.label, color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                if (recent != 0) (if (recent > 0) "+$recent" else "$recent") else " ",
+                color = Ink.copy(alpha = 0.6f), fontSize = 18.sp, fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "${sq.value}", fontSize = big, lineHeight = big, fontWeight = FontWeight.Bold,
+                color = if (dead) Color(0xFFB71C1C) else Ink,
+            )
+            if (sq.goal > 0) Text(if (won) "¡Llega a ${sq.goal}!" else "de ${sq.goal}", color = Ink.copy(alpha = 0.7f), fontSize = 14.sp)
+            if (p.key == "naruto" && sq.perRound && LifeStore.edge == (i % 2)) Text("⚡ Edge", color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        }
+        if (p.magic) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MiniCell("☠ ${sq.poison}", Color.White.copy(alpha = 0.55f), sq.poison >= 10,
+                    onClick = { LifeStore.poison(i, 1) }, onLong = { LifeStore.poison(i, -1) })
+                LifeStore.squares.forEachIndexed { j, other ->
+                    if (j != i) {
+                        val dmg = sq.cmd.getOrElse(j) { 0 }
+                        MiniCell("⚔$dmg", Color(other.color), dmg >= 21,
+                            onClick = { LifeStore.cmd(i, j, 1) }, onLong = { LifeStore.cmd(i, j, -1) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MiniCell(text: String, bg: Color, alert: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(bg).border(1.dp, Ink.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 7.dp, vertical = 4.dp),
+    ) { Text(text, color = if (alert) Color(0xFFB71C1C) else Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+}
+
+// ===================================================================== Diálogos
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditSquareDialog(i: Int, onDismiss: () -> Unit) {
+    val sq = LifeStore.squares.getOrNull(i) ?: run { onDismiss(); return }
+    var label by remember { mutableStateOf(sq.label) }
+    var start by remember { mutableStateOf(sq.start.toString()) }
+    var goal by remember { mutableStateOf(if (sq.goal > 0) sq.goal.toString() else "") }
+    var color by remember { mutableIntStateOf(sq.color) }
+    var applyNow by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Personalizar cuadrado") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(label, { label = it }, label = { Text("Nombre") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        start, { start = it.filter { c -> c.isDigit() || c == '-' } }, label = { Text("Valor inicial") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        goal, { goal = it.filter { c -> c.isDigit() } }, label = { Text("Meta") }, singleLine = true,
+                        placeholder = { Text("sin meta") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(applyNow, { applyNow = it })
+                    Spacer(Modifier.width(8.dp))
+                    Text("Poner ya el valor inicial", style = MaterialTheme.typography.bodySmall)
+                }
+                Pad(6)
+                Text("Color", color = Muted, style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LIFE_COLORS.forEach { c ->
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape).background(Color(c))
+                                .border(if (c == color) 3.dp else 0.dp, Color.White, CircleShape).clickable { color = c },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val s = start.toIntOrNull() ?: sq.start
+                LifeStore.edit(i, sq.copy(
+                    label = label.trim().ifBlank { sq.label }, start = s, goal = goal.toIntOrNull() ?: 0, color = color,
+                    value = if (applyNow) s else sq.value,
+                ))
+                onDismiss()
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun ResetDialog(onDismiss: () -> Unit) {
+    var winner by remember { mutableStateOf<Int?>(null) }
+    val p = LifeStore.p
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Reiniciar partida") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Toca al ganador (opcional)", color = Muted)
+                Pad(6)
+                // En Naruto los cuadrados de chakra no son jugadores
+                val players = LifeStore.squares.withIndex().filter { !(p.key == "naruto" && it.value.perRound) }
+                players.forEach { (i, s) ->
+                    val sel = winner == i
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (sel) Accent.color.copy(alpha = 0.35f) else Panel2).clickable { winner = if (sel) null else i }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Text(s.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${s.value}", fontWeight = FontWeight.Bold)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(12.dp))
+                        .background(if (winner == -1) Accent.color.copy(alpha = 0.35f) else Panel2)
+                        .clickable { winner = if (winner == -1) null else -1 }.padding(10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) { Text("🤝 Empate") }
+                Pad(6)
+                Text("Todos los cuadrados vuelven a su valor inicial y la partida se guarda en el historial.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = { LifeStore.reset(winner); onDismiss() }) { Text("Reiniciar", color = Down) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun LifeHistoryDialog(onDismiss: () -> Unit) {
+    val fmt = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Historial de partidas") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                if (LifeStore.history.isEmpty()) Text("Todavía no hay partidas. Se guardan al pulsar ↻ Reiniciar.", color = Muted)
+                LifeStore.history.forEach { h ->
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        Text("${fmt.format(Date(h.time))} · ${h.game}", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            when (h.winner) { "" -> "Sin ganador"; "Empate" -> "🤝 Empate"; else -> "🏆 ${h.winner}" },
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(h.result, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+        dismissButton = {
+            TextButton(enabled = LifeStore.history.isNotEmpty(), onClick = { LifeStore.clearHistory() }) { Text("Borrar") }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DiceDialog(onDismiss: () -> Unit) {
+    var result by remember { mutableStateOf("Elige qué tirar") }
+    var custom by remember { mutableStateOf("100") }
+    var n by remember { mutableIntStateOf(0) }
+    fun roll(sides: Int) { n++; result = "d$sides → ${Random.nextInt(1, sides + 1)}" }
+    val players = LifeStore.squares.withIndex().filter { !(LifeStore.preset == "naruto" && it.value.perRound) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Dados y otros") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel2).padding(18.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(result, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center) }
+                Pad(10)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { n++; result = if (Random.nextBoolean()) "🪙 Cara" else "🪙 Cruz" }) { Text("Moneda") }
+                    listOf(4, 6, 8, 10, 12, 20).forEach { s -> OutlinedButton(onClick = { roll(s) }) { Text("d$s") } }
+                    OutlinedButton(onClick = {
+                        n++
+                        result = "🎯 " + (players.randomOrNull()?.value?.label ?: "—")
+                    }) { Text("Jugador al azar") }
+                }
+                Pad(8)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        custom, { custom = it.filter { c -> c.isDigit() }.take(4) }, label = { Text("Caras") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(110.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { custom.toIntOrNull()?.takeIf { it >= 2 }?.let { roll(it) } }) { Text("Tirar") }
+                }
+                if (n > 0) Text("Tiradas: $n", color = Muted, style = MaterialTheme.typography.labelSmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+@Composable
+private fun ManaDialog(onDismiss: () -> Unit) {
+    val names = listOf("Blanco", "Azul", "Negro", "Rojo", "Verde", "Incoloro", "Tormenta")
+    val colors = listOf(0xFFF2E6B8, 0xFF4FA3E0, 0xFF6E6470, 0xFFE5533D, 0xFF4CB963, 0xFFB9B9C2, 0xFFE0B23A).map { Color(it) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Contador de maná") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                names.forEachIndexed { k, name ->
+                    if (k == 6) { Pad(6); Text("Contador de tormenta", color = Muted, style = MaterialTheme.typography.labelMedium) }
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(28.dp).clip(CircleShape).background(colors[k]))
+                        Text(name, Modifier.weight(1f).padding(start = 10.dp))
+                        TextButton(onClick = { LifeStore.mana[k] = maxOf(0, LifeStore.mana[k] - 1); LifeStore.save() }) { Text("−", fontSize = 22.sp) }
+                        Text("${LifeStore.mana[k]}", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp), textAlign = TextAlign.Center)
+                        TextButton(onClick = { LifeStore.mana[k] = LifeStore.mana[k] + 1; LifeStore.save() }) { Text("+", fontSize = 22.sp) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+        dismissButton = {
+            TextButton(onClick = { for (k in LifeStore.mana.indices) LifeStore.mana[k] = 0; LifeStore.save() }) { Text("Limpiar", color = Down) }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LifeSettingsDialog(onDismiss: () -> Unit) {
+    val p = LifeStore.p
+    @Composable
+    fun chip(text: String, sel: Boolean, onClick: () -> Unit) = FilterChip(
+        selected = sel, onClick = onClick, label = { Text(text, maxLines = 1) },
+        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent.color, selectedLabelColor = Color.Black),
+    )
+    @Composable
+    fun toggle(text: String, v: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f))
+        Switch(v, { set(it); LifeStore.save() })
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ajustes de la partida") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Juego", fontWeight = FontWeight.Bold, color = Accent.color)
+                Text("Cambiarlo empieza una partida nueva.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LIFE_PRESETS.forEach { pr -> chip(pr.name, pr.key == p.key) { if (pr.key != p.key) LifeStore.setPreset(pr.key) } }
+                }
+                if (p.counts.first != p.counts.last) {
+                    Pad(8)
+                    Text(if (p.key == "libre") "Cuadrados" else "Jugadores", fontWeight = FontWeight.Bold, color = Accent.color)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        p.counts.forEach { c -> chip("$c", LifeStore.squares.size == c) { LifeStore.setCount(c) } }
+                    }
+                }
+                if (p.magic) {
+                    Pad(8)
+                    Text("Vida inicial", fontWeight = FontWeight.Bold, color = Accent.color)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(20, 25, 30, 40, 60).forEach { v ->
+                            chip("$v", LifeStore.squares.all { it.start == v }) { LifeStore.setStartAll(v) }
+                        }
+                    }
+                    Pad(4)
+                    toggle("El daño de comandante también quita vida", LifeStore.cmdLoss) { LifeStore.cmdLoss = it }
+                }
+                Pad(8)
+                Text("Dispositivo", fontWeight = FontWeight.Bold, color = Accent.color)
+                toggle("Mantener la pantalla encendida", LifeStore.keepOn) { LifeStore.keepOn = it }
+                toggle("Vibrar al tocar", LifeStore.vibrate) { LifeStore.vibrate = it }
+                toggle("Ocultar barras del sistema", LifeStore.hideBars) { LifeStore.hideBars = it }
+                Pad(8)
+                Text(
+                    "Toca el nombre de un cuadrado para cambiar su nombre, color, valor inicial o meta. " +
+                        "Toca la mitad izquierda para restar 1 y la derecha para sumar 1; dejando pulsado, 5.",
+                    color = Muted, style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Listo") } },
+    )
+}

@@ -334,6 +334,10 @@ private fun Scanner(vm: AppViewModel) {
                 status = ScanStatus.NotFound(q)
                 delay(1200)
                 if (status is ScanStatus.NotFound) resume(q, 3000)
+            } else if (vm.rulesScan) {
+                // Escaneo para leer reglas durante una partida: se abre la ficha y se vuelve a la partida al salir
+                vm.selectTab(Tab.LIFE)
+                vm.open(Route.CardDetail(cards.first()))
             } else if (autoAdd) {
                 val lang = detectedLanguage(q) ?: vm.lastLanguage(game)
                 vm.addPending(CollectionEntry(cards.first(), 1, (q as? ScanQuery.ByCode)?.foil == true, 0L, "", null, lang, vm.lastCondition()))
@@ -405,6 +409,15 @@ private fun Scanner(vm: AppViewModel) {
                     ) { retry() }
                     .border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)), RoundedCornerShape(14.dp))
             )
+
+            if (vm.rulesScan) Row(
+                Modifier.align(Alignment.TopCenter).padding(top = 64.dp).clip(RoundedCornerShape(12.dp))
+                    .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("🔍 Modo reglas: apunta a la carta para ver su texto", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { vm.selectTab(Tab.LIFE) }) { Text("Volver") }
+            }
 
             // Controles superiores
             Row(

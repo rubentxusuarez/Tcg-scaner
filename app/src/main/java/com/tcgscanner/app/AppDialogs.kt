@@ -420,7 +420,7 @@ fun CardBaseDialog(vm: AppViewModel, onDismiss: () -> Unit) {
 
 private val HELP: List<Pair<String, String>> = listOf(
     "Moverte por la app" to
-        "Abajo tienes las pestañas: Inicio, Buscar, Colección, Mazos y Escanear. Cada pestaña tiene un color de maná de Magic.\n\n" +
+        "Abajo tienes las pestañas: Inicio, Buscar, Colección, Mazos, Partida y Escanear. Cada pestaña tiene un color de maná de Magic.\n\n" +
         "Inicio: eliges el juego, ves las ediciones y el valor de tu colección. La ruedita ⚙ (arriba a la derecha) guarda los ajustes de toda la app.",
     "Escanear cartas" to
         "Apunta la cámara a la carta: la app lee el código o el nombre y la busca.\n\n" +
@@ -452,6 +452,13 @@ private val HELP: List<Pair<String, String>> = listOf(
         "⚙ → «Copia de seguridad y actualizaciones»: activa la copia automática en Documentos/TCGScanner (sobrevive a desinstalar) y comprueba si hay una versión nueva de la app.",
     "Precios" to
         "⚙ → «Precios»: elige si el precio de referencia es el de Cardmarket o el mínimo de CardTrader Zero.",
+    "Partida (contador de vida y puntos)" to
+        "Botón «Partida» de abajo. En ⚙ eliges el juego: Commander (4 jugadores a 40, con daño de comandante y veneno), Magic 1 vs 1 (20), Lorcana (Lore, meta 20), Riftbound (puntos, meta 8), Naruto Mythos (arriba los puntos de misión y abajo el chakra de cada jugador) o Libre. También el número de jugadores o cuadrados y la vida inicial.\n\n" +
+        "• Toca la mitad izquierda de un cuadrado para restar 1 y la derecha para sumar 1; dejando pulsado, 5.\n" +
+        "• Toca el nombre de un cuadrado para cambiar nombre, color, valor inicial o meta.\n" +
+        "• Magic: ☠ es el veneno y ⚔ el daño de comandante que recibes de cada rival (tocar suma, dejar pulsado resta). Se marca en rojo a 10 de veneno o 21 de comandante.\n" +
+        "• Naruto Mythos: «Ronda n/4» pasa de ronda y deja el chakra en 5 (suma 1 por cada personaje); dejando pulsado vuelve atrás. «Edge» indica quién tiene la ventaja.\n" +
+        "• Barra del centro: ↻ reinicia (eligiendo ganador o empate, se guarda en el historial 🕑), 💧 maná y tormenta (Magic), 🎲 moneda, dados y jugador al azar, 🔍 escanear una carta para leer sus reglas sin añadirla al lote, y ⚙ ajustes (pantalla encendida, vibración, ocultar barras).",
     "Personalizar" to
         "⚙ → «Personalizar (fondos y letra)»: eliges el tipo de letra de toda la app (cada opción se ve con su propia letra) y, para Inicio, Buscar, Colección y Mazos, una imagen de tu galería como fondo. «Cambiar» pone otra y «Quitar» vuelve al fondo normal. El deslizador «Oscurecer el fondo» hace que se lea mejor el texto. Escanear no lleva fondo porque usa la cámara.",
     "Si algo falla" to

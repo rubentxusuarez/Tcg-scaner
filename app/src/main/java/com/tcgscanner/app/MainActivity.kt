@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -75,7 +77,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun App(vm: AppViewModel = viewModel()) {
     Accent.color = tabAccent(vm.tab)
-    Look.active = if (vm.tab == Tab.SCAN) null else Look.bg[vm.tab.name]
+    Look.active = if (vm.tab == Tab.SCAN || vm.tab == Tab.LIFE) null else Look.bg[vm.tab.name]
     BackHandler(enabled = vm.stack.isNotEmpty() || vm.tab != Tab.HOME) {
         if (!vm.back()) vm.selectTab(Tab.HOME)
     }
@@ -93,10 +95,11 @@ fun App(vm: AppViewModel = viewModel()) {
                                 Tab.SEARCH -> Icon(Icons.Default.Search, null)
                                 Tab.COLLECTION -> Icon(Icons.Default.List, null)
                                 Tab.DECKS -> Icon(Icons.Default.Star, null)
+                                Tab.LIFE -> Icon(Icons.Default.Favorite, null)
                                 Tab.SCAN -> Icon(painterResource(R.drawable.ic_scan), null)
                             }
                         },
-                        label = { Text(t.label, maxLines = 1) },
+                        label = { Text(t.label, maxLines = 1, fontSize = 10.sp, softWrap = false) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Amber, selectedTextColor = Amber,
                             indicatorColor = Amber.copy(alpha = 0.22f),
@@ -115,6 +118,7 @@ fun App(vm: AppViewModel = viewModel()) {
                     Tab.SEARCH -> SearchScreen(vm)
                     Tab.COLLECTION -> CollectionScreen(vm)
                     Tab.DECKS -> DecksScreen(vm)
+                    Tab.LIFE -> LifeScreen(vm)
                     Tab.SCAN -> ScanScreen(vm)
                 }
                 is Route.CardDetail -> CardDetailScreen(vm, top.card, top.entry)
