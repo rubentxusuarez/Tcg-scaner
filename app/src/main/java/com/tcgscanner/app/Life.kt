@@ -64,7 +64,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.pointerInput
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -288,6 +294,23 @@ private fun lifeRows(n: Int): List<List<Pair<Int, Int>>> = when {
 
 private val Ink = Color(0xFF15161A)
 
+/** Toque: [onTap]. Dejando pulsado: [onHold] cada medio segundo hasta soltar. */
+private fun Modifier.holdRepeat(key: Any, onTap: () -> Unit, onHold: () -> Unit): Modifier = this.pointerInput(key) {
+    coroutineScope {
+        awaitEachGesture {
+            awaitFirstDown()
+            var fired = false
+            val job = launch {
+                delay(500)
+                while (true) { fired = true; onHold(); delay(500) }
+            }
+            waitForUpOrCancellation()
+            job.cancel()
+            if (!fired) onTap()
+        }
+    }
+}
+
 @Composable
 fun LifeScreen(vm: AppViewModel) {
     val view = LocalView.current
@@ -388,11 +411,11 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
         val big = with(LocalDensity.current) { (minOf(maxWidth, maxHeight) * 0.40f).toSp() }
         Row(Modifier.fillMaxSize()) {
             Box(
-                Modifier.weight(1f).fillMaxHeight().combinedClickable(onClick = { bump(-1) }, onLongClick = { bump(-5) }),
+                Modifier.weight(1f).fillMaxHeight().holdRepeat(i, onTap = { bump(-1) }, onHold = { bump(-5) }),
                 contentAlignment = Alignment.CenterStart,
             ) { Text("−", fontSize = 40.sp, color = Ink, modifier = Modifier.padding(start = 18.dp)) }
             Box(
-                Modifier.weight(1f).fillMaxHeight().combinedClickable(onClick = { bump(1) }, onLongClick = { bump(5) }),
+                Modifier.weight(1f).fillMaxHeight().holdRepeat(i, onTap = { bump(1) }, onHold = { bump(5) }),
                 contentAlignment = Alignment.CenterEnd,
             ) { Text("+", fontSize = 40.sp, color = Ink, modifier = Modifier.padding(end = 18.dp)) }
         }
@@ -741,7 +764,7 @@ private fun LifeSettingsDialog(onDismiss: () -> Unit) {
                 Pad(8)
                 Text(
                     "Toca el nombre de un cuadrado para cambiar su nombre, color, valor inicial o meta. " +
-                        "Toca la mitad izquierda para restar 1 y la derecha para sumar 1; dejando pulsado, 5.",
+                        "Toca la mitad izquierda para restar 1 y la derecha para sumar 1; dejando pulsado va de 5 en 5 hasta soltar.",
                     color = Muted, style = MaterialTheme.typography.bodySmall,
                 )
             }
