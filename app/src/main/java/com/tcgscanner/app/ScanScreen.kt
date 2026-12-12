@@ -726,7 +726,7 @@ private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave:
                             modifier = Modifier.width(76.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp)))
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(e.card.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                            Text(e.card.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                             Text(
                                 listOf(e.card.setCode.ifBlank { e.card.setName }, e.card.number, e.card.versionLabel)
                                     .filter { it.isNotBlank() }.joinToString(" · "),
@@ -737,11 +737,14 @@ private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave:
                                     .filter { it.isNotBlank() }.joinToString(" · "),
                                 color = Amber, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                             )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { vm.updatePending(e, e.copy(quantity = e.quantity - 1)) }) { Text("−") }
+                                Text("${e.quantity}", fontWeight = FontWeight.Bold)
+                                TextButton(onClick = { vm.updatePending(e, e.copy(quantity = e.quantity + 1)) }) { Text("+") }
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = { vm.updatePending(e, e.copy(quantity = 0)) }) { Text("✕", color = Down) }
+                            }
                         }
-                        TextButton(onClick = { vm.updatePending(e, e.copy(quantity = e.quantity - 1)) }) { Text("−") }
-                        Text("${e.quantity}", fontWeight = FontWeight.Bold)
-                        TextButton(onClick = { vm.updatePending(e, e.copy(quantity = e.quantity + 1)) }) { Text("+") }
-                        TextButton(onClick = { vm.updatePending(e, e.copy(quantity = 0)) }) { Text("✕", color = Down) }
                     }
                 }
             }
