@@ -460,7 +460,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "• Naruto Mythos: el chakra se sube y baja a mano en sus cuadrados azules. «Pasar Edge» cambia quién tiene la ventaja: sale en grande y en naranja en los puntos de ese jugador (también se cambia tocándolo). En Naruto los cuatro cuadrados van girados hacia el mismo lado, con botones grandes como en Commander: pon el móvil de lado en la mesa y quedan arriba los puntos de cada jugador y abajo su chakra. En ⚙ «Pantalla en horizontal» puedes girar la app entera si lo prefieres (en cualquier juego).\n" +
         "• Barra del centro: ↻ reinicia (eligiendo ganador o empate, se guarda en el historial 🕑), 💧 maná y tormenta (Magic), 🎲 moneda, dados y jugador al azar, 🔍 «Ver carta»: escanea una carta para leer sus reglas sin añadirla al lote (al salir, con «Volver» o el botón atrás, vuelves a la partida), y ⚙ ajustes (pantalla encendida, vibración, ocultar barras). Cada botón lleva debajo una leyenda con lo que hace.",
     "Personalizar" to
-        "⚙ → «Personalizar (fondos y letra)»: eliges el tipo de letra de toda la app (cada opción se ve con su propia letra) y, para Inicio, Buscar, Colección y Mazos, una imagen de tu galería como fondo. «Cambiar» pone otra y «Quitar» vuelve al fondo normal. El deslizador «Oscurecer el fondo» hace que se lea mejor el texto. Escanear no lleva fondo porque usa la cámara.",
+        "⚙ → «Personalizar (fondos y letra)»: eliges el tipo de letra de toda la app (cada opción se ve con su propia letra; Cursiva, A mano, Fantasía, Lobster, Cómic e Infantil van incluidas en la app y se ven igual en cualquier móvil) y, para Inicio, Buscar, Colección y Mazos, una imagen de tu galería como fondo. «Cambiar» pone otra y «Quitar» vuelve al fondo normal. El deslizador «Oscurecer el fondo» hace que se lea mejor el texto. Escanear no lleva fondo porque usa la cámara.",
     "Si algo falla" to
         "⚙ → «Registro de la app (logs)»: muestra lo que ha hecho la app (descargas, búsquedas, errores). Con «Compartir» puedes enviar el texto para que se pueda revisar.",
 )
@@ -514,6 +514,7 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 Pad(10)
                 Text("Datos de cartas y precios", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 Text("Scryfall, MTGJSON, Cardmarket, CardTrader, Lorcast, Riftcodex y optcgapi.", style = MaterialTheme.typography.bodySmall)
+                Text("Tipos de letra: Dancing Script, Caveat, Cinzel, Lobster, Bangers y Comic Neue (Google Fonts, SIL Open Font License).", style = MaterialTheme.typography.bodySmall)
                 Pad(10)
                 Text(
                     "TCG Lens es un proyecto personal no oficial. No está afiliado ni respaldado por Wizards of the Coast, " +

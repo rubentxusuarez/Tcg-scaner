@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,12 +60,17 @@ object Look {
     /** Pestañas que admiten fondo (Escanear usa la cámara). */
     val TABS = listOf(Tab.HOME, Tab.SEARCH, Tab.COLLECTION, Tab.DECKS)
 
+    /** Letras incluidas en la app (Google Fonts, licencia OFL): se ven igual en cualquier móvil. */
     val FONTS: List<Triple<String, String, FontFamily>> = listOf(
         Triple("default", "Predeterminada", FontFamily.Default),
-        Triple("sans", "Sans", FontFamily.SansSerif),
         Triple("serif", "Serif", FontFamily.Serif),
         Triple("mono", "Monoespaciada", FontFamily.Monospace),
-        Triple("cursive", "Cursiva", FontFamily.Cursive),
+        Triple("cursive", "Cursiva", FontFamily(Font(R.font.dancing_script))),
+        Triple("caveat", "A mano", FontFamily(Font(R.font.caveat))),
+        Triple("cinzel", "Fantasía", FontFamily(Font(R.font.cinzel))),
+        Triple("lobster", "Lobster", FontFamily(Font(R.font.lobster))),
+        Triple("bangers", "Cómic", FontFamily(Font(R.font.bangers))),
+        Triple("comic", "Infantil", FontFamily(Font(R.font.comic_neue))),
     )
 
     val bg = mutableStateMapOf<String, String>()
@@ -78,7 +84,7 @@ object Look {
         prefs = p
         dir = ctx.noBackupFilesDir
         dim = p.getFloat("dim", 0.6f)
-        fontKey = p.getString("font", "default") ?: "default"
+        fontKey = (p.getString("font", "default") ?: "default").let { k -> if (k == "sans") "default" else k }
         for (t in TABS) p.getString("bg_${t.name}", null)?.takeIf { File(it).exists() }?.let { bg[t.name] = it }
     }
 
