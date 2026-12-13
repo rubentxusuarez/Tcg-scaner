@@ -124,12 +124,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Completa la base local: solo lo que falta. */
+    /** Descarga de la base en marcha (pantalla «Base de cartas») y lo que está haciendo o cómo acabó. */
+    var baseWorking by mutableStateOf(false)
+    var baseStep by mutableStateOf("")
+
     fun downloadCardBase() {
-        if (MtgLocal.busy || GamesLocal.busy) return
+        if (baseWorking || MtgLocal.busy || GamesLocal.busy) return
+        baseWorking = true
+        baseStep = "Comprobando mazos Commander (MTGJSON)…"
         viewModelScope.launch {
-            runCatching { PreconDecks.sync() }.onFailure { AppLog.i("mazos", "Error: ${it.message}") }
-            runCatching { GamesLocal.update() }.onFailure { AppLog.i("juegos", "Error: ${it.message}") }
-            runCatching { MtgLocal.sync(Parsers.knownMtgSets, manual = true) }.onFailure { AppLog.i("mtg", "Error: ${it.message}") }
+            try {
+                runCatching { PreconDecks.sync() }.onFailure { AppLog.i("mazos", "Error: ${it.message}") }
+                baseStep = "Comprobando One Piece, Lorcana y Riftbound…"
+                runCatching { GamesLocal.update() }.onFailure { AppLog.i("juegos", "Error: ${it.message}") }
+                baseStep = "Comprobando Magic (Scryfall)…"
+                runCatching { MtgLocal.sync(Parsers.knownMtgSets, manual = true) }.onFailure { AppLog.i("mtg", "Error: ${it.message}") }
+                val fails = buildList {
+                    if (PreconDecks.unreachable) add("mazos Commander")
+                    GamesLocal.unreachable.forEach { add(it.short) }
+                }
+                baseStep = if (fails.isEmpty()) "✓ Terminado: todo descargado"
+                    else "Terminado. Sin respuesta de: ${fails.joinToString(", ")} (prueba más tarde o con otra red)."
+            } finally {
+                baseWorking = false
+            }
         }
     }
     var ctStock by mutableStateOf<List<CardTrader.StockItem>?>(null)

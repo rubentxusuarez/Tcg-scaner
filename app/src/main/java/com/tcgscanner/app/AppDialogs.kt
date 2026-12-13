@@ -379,7 +379,7 @@ fun LogDialog(onDismiss: () -> Unit) {
 fun CardBaseDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val fmt = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
     fun date(t: Long) = if (t > 0) fmt.format(java.util.Date(t)) else "nunca"
-    val busy = MtgLocal.busy || GamesLocal.busy
+    val busy = vm.baseWorking || MtgLocal.busy || GamesLocal.busy
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Base de cartas en el móvil") },
@@ -413,7 +413,14 @@ fun CardBaseDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 }
                 Pad(8)
                 val st = MtgLocal.status.ifBlank { GamesLocal.status }
-                if (busy) Text("⬇ " + st.ifBlank { "Descargando…" }, color = Amber)
+                if (vm.baseStep.isNotBlank()) Text(
+                    (if (busy) "⬇ " else "") + vm.baseStep, color = if (busy) Amber else Muted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (busy) {
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Amber)
+                    if (st.isNotBlank()) Text(st, color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
                 else if (st.isNotBlank()) Text(st, color = Muted, style = MaterialTheme.typography.bodySmall)
                 Pad(4)
                 Text("Al pulsar «Descargar lo que falta» solo se bajan las ediciones que no están guardadas.",
@@ -421,7 +428,7 @@ fun CardBaseDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy, onClick = { vm.downloadCardBase() }) { Text("Descargar lo que falta") }
+            TextButton(enabled = !busy, onClick = { vm.downloadCardBase() }) { Text(if (busy) "Descargando…" else "Descargar lo que falta") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
