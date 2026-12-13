@@ -99,6 +99,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (baseChecked || codes.isEmpty()) return
         baseChecked = true
         viewModelScope.launch {
+          try {
             val lines = mutableListOf<String>()
             when (val m = MtgLocal.pending(codes)) {
                 null -> {}
@@ -115,6 +116,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 basePending = lines.joinToString("\n") +
                     (if (!MtgLocal.onWifi()) "\n\nAhora mismo estás con datos móviles." else "")
             }
+          } catch (e: Exception) {
+            // Sin conexión o un servidor que no responde: no se avisa de nada, pero la app no se cierra
+            AppLog.i("base", "No se pudo comprobar la base al inicio: ${e.javaClass.simpleName}: ${e.message}")
+          }
         }
     }
 
@@ -122,9 +127,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun downloadCardBase() {
         if (MtgLocal.busy || GamesLocal.busy) return
         viewModelScope.launch {
-            PreconDecks.sync()
-            GamesLocal.update()
-            MtgLocal.sync(Parsers.knownMtgSets, manual = true)
+            runCatching { PreconDecks.sync() }.onFailure { AppLog.i("mazos", "Error: ${it.message}") }
+            runCatching { GamesLocal.update() }.onFailure { AppLog.i("juegos", "Error: ${it.message}") }
+            runCatching { MtgLocal.sync(Parsers.knownMtgSets, manual = true) }.onFailure { AppLog.i("mtg", "Error: ${it.message}") }
         }
     }
     var ctStock by mutableStateOf<List<CardTrader.StockItem>?>(null)

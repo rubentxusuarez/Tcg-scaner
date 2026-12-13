@@ -62,7 +62,15 @@ object PreconDecks {
 
     val storedCount: Int get() = cache?.size ?: 0
 
-    private fun fetchRemote(): List<DeckInfo> {
+    /** Sin conexión o si MTGJSON no responde, devuelve una lista vacía (nunca cierra la app). */
+    private fun fetchRemote(): List<DeckInfo> = try {
+        fetchRemoteOrThrow()
+    } catch (e: Exception) {
+        AppLog.i("mazos", "Sin conexión con MTGJSON: ${e.javaClass.simpleName}")
+        emptyList()
+    }
+
+    private fun fetchRemoteOrThrow(): List<DeckInfo> {
         val body = CardApi.httpGet("https://mtgjson.com/api/v5/DeckList.json") ?: return emptyList()
         val arr = JSONObject(body).optJSONArray("data") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map {
@@ -95,7 +103,7 @@ object PreconDecks {
     suspend fun refs(d: DeckInfo): List<Ref> = withContext(Dispatchers.IO) {
         val f = java.io.File(dir, d.fileName.replace('/', '_') + ".json")
         val body = (if (f.exists()) f.readText() else null)
-            ?: CardApi.httpGet("https://mtgjson.com/api/v5/decks/${d.fileName}.json")?.also { runCatching { f.writeText(it) } }
+            ?: runCatching { CardApi.httpGet("https://mtgjson.com/api/v5/decks/${d.fileName}.json") }.getOrNull()?.also { runCatching { f.writeText(it) } }
             ?: return@withContext emptyList()
         val data = JSONObject(body).optJSONObject("data") ?: return@withContext emptyList()
         val out = mutableListOf<Ref>()
