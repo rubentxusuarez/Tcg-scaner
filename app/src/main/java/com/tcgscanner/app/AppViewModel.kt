@@ -832,7 +832,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Data(emptyList(), emptyList(), emptyList(), emptyList())
     }
 
+    /** Guarda las imágenes de las cartas más valiosas de cada juego para el abanico de la pantalla de carga. */
+    private fun saveSplashCards() {
+        val withImg = collection.filter { !it.card.imageUrl.isNullOrBlank() && it.card.game in Game.visible }
+            .sortedByDescending { it.card.price ?: 0.0 }
+        val picks = withImg.distinctBy { it.card.game }.toMutableList()
+        for (e in withImg) { if (picks.size >= 5) break; if (picks.none { it.card.imageUrl == e.card.imageUrl }) picks += e }
+        prefs.edit().putString("splash_cards", picks.take(5).joinToString("\n") { it.card.imageUrl.orEmpty() }).apply()
+    }
+
     private fun save() {
+        saveSplashCards()
         val json = dataJson().toString()
         viewModelScope.launch(Dispatchers.IO) {
             synchronized(this@AppViewModel) {
