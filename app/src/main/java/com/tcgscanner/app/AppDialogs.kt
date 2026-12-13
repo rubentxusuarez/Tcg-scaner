@@ -54,6 +54,7 @@ fun AppDialogs(vm: AppViewModel) {
     if (vm.showBase) CardBaseDialog(vm) { vm.showBase = false }
     if (vm.showHelp) HelpDialog { vm.showHelp = false }
     if (vm.showAbout) AboutDialog { vm.showAbout = false }
+    if (vm.showSuggest) SuggestDialog { vm.showSuggest = false }
     if (vm.showPrecon) PreconDialog(vm) { vm.showPrecon = false }
     if (vm.showCtAuto) CtAutoPriceDialog(vm) { vm.showCtAuto = false }
     if (inc != null) IncomingDialog(vm, inc.first, inc.second)
@@ -457,6 +458,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Una colección es lo que tienes; una lista es lo que buscas. Cada una tiene un color que puedes cambiar.\n\n" +
         "Cada colección y lista es de un juego: el que tengas elegido arriba en Inicio. Al cambiar de juego solo ves las suyas, y las nuevas se crean en el juego elegido. La «Colección general» se ve en todos los juegos, pero mostrando solo las cartas de ese juego. Las que ya tenías se han repartido según el juego de sus cartas (las vacías, en Magic).\n\n" +
         "Menú ⋮ de Colección: actualizar precios, añadir un mazo precon, exportar todo en CSV (Cardmarket o CardTrader) y ver tu stock de CardTrader.\n" +
+        "Sugerencias: ⚙ → «Enviar una sugerencia». Escribes la idea o el fallo y se abre tu app de correo con el mensaje para el autor ya preparado.\n" +
         "Mazos Commander y Riftbound: si sus servidores no responden (en España pasa a menudo cuando hay fútbol), la app los baja de una copia diaria guardada en GitHub.\n" +
         "Importar CSV: botón «Importar CSV» en Colección (o en ⋮). Vale el CSV de Cardmarket y el que exporta ManaBox (con foil, idioma, estado y precio de compra). Al abrirlo eliges si va a una colección, a una lista, a un mazo o a una nueva; un CSV de ManaBox va siempre a Magic. Se puede deshacer en ⋮ › Historial de importaciones de esa colección.\n" +
         "Dentro de una colección, su propio ⋮: compartir, exportar, importar CSV, historial de importaciones (con deshacer), renombrar, cambiar color, candado y eliminar.\n\n" +
@@ -550,5 +552,52 @@ fun AboutDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+
+/** Sugerencias: se escriben aquí y se envían por correo al autor con la app de correo del móvil. */
+@Composable
+private fun SuggestDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var kind by remember { mutableStateOf("Idea") }
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Enviar una sugerencia") },
+        text = {
+            Column {
+                Text("¿Qué cambiarías o añadirías? Le llega directamente al autor por correo.", color = Muted,
+                    style = MaterialTheme.typography.bodySmall)
+                Pad(6)
+                ChipRow(listOf("Idea" to "Idea", "Fallo" to "Fallo", "Otro" to "Otro"), kind) { kind = it }
+                Pad(6)
+                androidx.compose.material3.OutlinedTextField(
+                    text, { text = it }, label = { Text("Tu sugerencia") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                )
+                Pad(4)
+                Text("Se abrirá tu app de correo con el mensaje preparado; solo tienes que pulsar Enviar.",
+                    color = Muted, style = MaterialTheme.typography.labelSmall)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = text.isNotBlank(), onClick = {
+                val body = text.trim() + "\n\n—\nTCG Lens build ${BuildConfig.VERSION_CODE} · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}"
+                val intent = android.content.Intent(android.content.Intent.ACTION_SENDTO).apply {
+                    data = android.net.Uri.parse("mailto:")
+                    putExtra(android.content.Intent.EXTRA_EMAIL, arrayOf("rubentxusuarez@gmail.com"))
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, "TCG Lens · $kind")
+                    putExtra(android.content.Intent.EXTRA_TEXT, body)
+                }
+                try {
+                    context.startActivity(android.content.Intent.createChooser(intent, "Enviar con…"))
+                    onDismiss()
+                } catch (_: Exception) {
+                    Toast.makeText(context, "No hay app de correo. Escribe a rubentxusuarez@gmail.com", Toast.LENGTH_LONG).show()
+                }
+            }) { Text("Enviar por correo") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
