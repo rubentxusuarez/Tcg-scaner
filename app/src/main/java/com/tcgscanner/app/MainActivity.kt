@@ -43,6 +43,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // El ViewModel se crea aquí, fuera de Compose: si se creaba la primera vez dentro de la pantalla
+        // de carga (snapshotFlow), al cambiar su estado la app se cerraba al abrir.
+        vm.ready
         if (savedInstanceState == null) handleIntent(intent)
         // Si la app sigue abierta a los 8 s, el arranque ha ido bien (ver modo seguro en TcgApp)
         window.decorView.postDelayed({
