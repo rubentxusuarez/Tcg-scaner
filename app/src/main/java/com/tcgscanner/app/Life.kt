@@ -170,7 +170,7 @@ object LifeStore {
             round = o.optInt("round", 1); edge = o.optInt("edge", 0)
             cmdLoss = o.optBoolean("cmdLoss", true); keepOn = o.optBoolean("keepOn", true)
             vibrate = o.optBoolean("vibrate", true); hideBars = o.optBoolean("hideBars", false)
-            landscape = o.optBoolean("landscape", preset == "naruto")
+            landscape = o.optBoolean("landscape2", false)
             o.optJSONArray("mana")?.let { a -> for (i in 0 until minOf(a.length(), mana.size)) mana[i] = a.optInt(i) }
             o.optJSONArray("hist")?.let { a ->
                 for (i in 0 until a.length()) a.optJSONObject(i)?.let { h ->
@@ -188,7 +188,7 @@ object LifeStore {
 
     fun save() {
         val o = JSONObject().put("preset", preset).put("round", round).put("edge", edge)
-            .put("cmdLoss", cmdLoss).put("keepOn", keepOn).put("vibrate", vibrate).put("hideBars", hideBars).put("landscape", landscape)
+            .put("cmdLoss", cmdLoss).put("keepOn", keepOn).put("vibrate", vibrate).put("hideBars", hideBars).put("landscape2", landscape)
             .put("sq", JSONArray().also { a -> squares.forEach { a.put(it.json()) } })
             .put("mana", JSONArray().also { a -> mana.forEach { a.put(it) } })
             .put("hist", JSONArray().also { a ->
@@ -199,7 +199,6 @@ object LifeStore {
 
     fun choosePreset(key: String) {
         preset = key
-        landscape = key == "naruto"
         squares.clear(); squares.addAll(p.make(p.defaultCount))
         clearExtras(); save()
     }
@@ -344,8 +343,10 @@ fun LifeScreen(vm: AppViewModel) {
     var dialog by remember { mutableStateOf("") }
     var editing by remember { mutableIntStateOf(-1) }
     // Naruto Mythos: el móvil va a un lado y los dos jugadores lo ven desde el mismo sitio
+    // Naruto Mythos: los cuatro girados hacia el mismo lado. Con el móvil de lado en la mesa,
+    // arriba quedan los puntos (J1 y J2) y abajo el chakra.
     val rows = if (LifeStore.preset == "naruto" && LifeStore.squares.size == 4)
-        listOf(listOf(0 to 0, 1 to 0), listOf(2 to 0, 3 to 0)) else lifeRows(LifeStore.squares.size)
+        listOf(listOf(2 to 90, 0 to 90), listOf(3 to 90, 1 to 90)) else lifeRows(LifeStore.squares.size)
     val toolbarAt = if (rows.size <= 1) -1 else rows.size / 2
     Column(Modifier.fillMaxSize().background(Color.Black).padding(4.dp)) {
         rows.forEachIndexed { ri, row ->
@@ -424,7 +425,12 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
                 else if (won) Modifier.border(4.dp, Color(0xFF2E7D32), RoundedCornerShape(22.dp)) else Modifier
             ),
     ) {
-        val big = with(LocalDensity.current) { (minOf(maxWidth, maxHeight) * 0.40f).toSp() }
+        // Hueco libre para el número: se descuenta el nombre (arriba) y los contadores de Magic (abajo)
+        val topPad = 48.dp
+        val bottomPad = if (p.magic) 64.dp else 8.dp
+        val extra = if (dead || sq.goal > 0 || hasEdge) 40.dp else 0.dp
+        val free = (maxHeight - topPad - bottomPad - extra - 24.dp) * 0.92f
+        val big = with(LocalDensity.current) { minOf(maxWidth * 0.32f, free).coerceAtLeast(24.dp).toSp() }
         Row(Modifier.fillMaxSize()) {
             Box(
                 Modifier.weight(1f).fillMaxHeight().holdRepeat(i, onTap = { bump(-1) }, onHold = { bump(-5) }),
@@ -442,7 +448,10 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
             Modifier.align(Alignment.TopCenter).padding(top = 10.dp).clip(RoundedCornerShape(12.dp))
                 .background(Color.White.copy(alpha = 0.55f)).clickable(onClick = onEdit).padding(horizontal = 12.dp, vertical = 5.dp),
         ) { Text(sq.label, color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text(
                 if (recent != 0) (if (recent > 0) "+$recent" else "$recent") else " ",
                 color = Ink.copy(alpha = 0.6f), fontSize = 18.sp, fontWeight = FontWeight.Bold,
