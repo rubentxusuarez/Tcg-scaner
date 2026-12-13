@@ -116,14 +116,21 @@ data class Card(
 }
 
 /** Contenedor de cartas: una colección (cuenta en el valor total) o una lista (deseos, ventas, cambios...). */
-data class Binder(val id: String, val name: String, val color: Int, val isList: Boolean = false, val locked: Boolean = false) {
+/** [game]: juego al que pertenece (null = la colección general, que se ve en todos los juegos). */
+data class Binder(
+    val id: String, val name: String, val color: Int, val isList: Boolean = false, val locked: Boolean = false,
+    val game: String? = null,
+) {
     fun toJson() = JSONObject().put("id", id).put("name", name).put("color", color).put("isList", isList).put("locked", locked)
+        .apply { if (game != null) put("game", game) }
 
     companion object {
         const val MAIN = "main"
-        fun new(name: String, color: Int, isList: Boolean) = Binder(UUID.randomUUID().toString(), name, color, isList)
+        fun new(name: String, color: Int, isList: Boolean, game: Game? = null) =
+            Binder(UUID.randomUUID().toString(), name, color, isList, game = game?.name)
         fun fromJson(o: JSONObject) =
-            Binder(o.getString("id"), o.optString("name"), o.optInt("color"), o.optBoolean("isList", false), o.optBoolean("locked", false))
+            Binder(o.getString("id"), o.optString("name"), o.optInt("color"), o.optBoolean("isList", false), o.optBoolean("locked", false),
+                o.optString("game").ifBlank { null })
     }
 }
 

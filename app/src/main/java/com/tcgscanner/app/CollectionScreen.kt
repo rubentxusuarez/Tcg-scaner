@@ -147,7 +147,7 @@ fun CollectionScreen(vm: AppViewModel) {
                 })
             }
             item {
-                val owned = vm.owned
+                val owned = vm.ownedHere
                 val v = valueOf(owned)
                 val segments = vm.collections.map { b ->
                     owned.filter { it.binderId == b.id }.sumOf { it.total }.toFloat() to binderColor(b.color)
@@ -173,7 +173,7 @@ fun CollectionScreen(vm: AppViewModel) {
                 }
                 Pad(8)
                 if (!listsTab) {
-                    BigButton("Ver todas mis cartas") { vm.open(Route.BinderView(null)) }
+                    BigButton("Ver todas mis cartas de ${vm.game.label}") { vm.open(Route.BinderView(null)) }
                     Pad(4)
                 }
                 SearchBox(filter, { filter = it }, if (listsTab) "Buscar listas" else "Buscar colecciones")
@@ -190,7 +190,7 @@ fun CollectionScreen(vm: AppViewModel) {
                 }
             }
             items(shown, key = { it.id }) { b ->
-                val entries = vm.collection.filter { it.binderId == b.id }
+                val entries = vm.entriesIn(b)
                 BinderRow(if (b.locked) b.copy(name = "🔒 " + b.name) else b, entries, onColor = { vm.recolorBinder(b.id, it) }) { vm.open(Route.BinderView(b.id)) }
                 Pad(8)
             }
@@ -287,7 +287,7 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
     }
 
     val shownIds = remember { arrayOf(emptyList<String>()) }
-    val all = if (binderId == null) vm.owned else vm.entriesOf(binderId)
+    val all = if (binderId == null) vm.ownedHere else vm.entriesOf(binderId)
     // Si alguna carta seleccionada deja de existir (p. ej. se borró), se quita de la selección
     androidx.compose.runtime.LaunchedEffect(all) {
         if (selected.any { id -> all.none { it.id == id } }) selected.removeAll { id -> all.none { it.id == id } }
@@ -313,7 +313,7 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                         Box {
                             TextButton(enabled = sel.none { vm.isLocked(it.binderId) }, onClick = { moveMenu = true }) { Text("Mover") }
                             DropdownMenu(expanded = moveMenu, onDismissRequest = { moveMenu = false }) {
-                                vm.binders.filter { it.id != binderId }.forEach { b ->
+                                vm.binders.filter { it.id != binderId && sel.all { e -> vm.binderIn(it, e.card.game) } }.forEach { b ->
                                     DropdownMenuItem(
                                         text = { Text((if (b.isList) "Lista: " else "") + b.name) },
                                         onClick = {

@@ -403,9 +403,9 @@ fun AddToCollectionDialog(
                         Row {
                             FilterChip(!listsTab, { listsTab = false; binder = Binder.MAIN }, { Text("Colección") })
                             Spacer(Modifier.width(6.dp))
-                            FilterChip(listsTab, { listsTab = true; binder = vm.lists.firstOrNull()?.id ?: "" }, { Text("Lista") })
+                            FilterChip(listsTab, { listsTab = true; binder = vm.listsFor(card.game).firstOrNull()?.id ?: "" }, { Text("Lista") })
                         }
-                        val options = if (listsTab) vm.lists else vm.collections
+                        val options = if (listsTab) vm.listsFor(card.game) else vm.collectionsFor(card.game)
                         ChipRow(options.map { it.id to it.name } + ("__new" to "+ Nueva"), binder) {
                             if (it == "__new") newBinder = true else binder = it
                         }

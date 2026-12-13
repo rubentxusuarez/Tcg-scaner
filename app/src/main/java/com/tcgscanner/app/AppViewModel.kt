@@ -346,6 +346,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         pending.clear(); pending.addAll(d.pending)
         imports.clear(); imports.addAll(d.imports)
         if (binders.none { it.id == Binder.MAIN }) binders.add(0, Binder(Binder.MAIN, "Colección general", 0))
+        // Colecciones y listas antiguas (sin juego): se asignan al juego de la mayoría de sus cartas (vacías → Magic)
+        for (i in binders.indices) {
+            val b = binders[i]
+            if (b.id == Binder.MAIN || b.game != null) continue
+            val g = collection.filter { it.binderId == b.id }.groupingBy { it.card.game }.eachCount().maxByOrNull { it.value }?.key ?: Game.MTG
+            binders[i] = b.copy(game = g.name)
+        }
     }
 
     private fun parseData(o: JSONObject): Data {
@@ -592,8 +599,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return "Importación deshecha: $removed cartas" + if (missing > 0) ". $missing ya no estaban (las habías cambiado o borrado)" else ""
     }
 
-    val collections get() = binders.filter { !it.isList }
-    val lists get() = binders.filter { it.isList }
+    /** Cada colección y lista es de un juego; la colección general se ve en todos (con las cartas de ese juego). */
+    fun binderIn(b: Binder, g: Game = game) = b.game == null || b.game == g.name
+    fun collectionsFor(g: Game) = binders.filter { !it.isList && binderIn(it, g) }
+    fun listsFor(g: Game) = binders.filter { it.isList && binderIn(it, g) }
+    val collections get() = collectionsFor(game)
+    val lists get() = listsFor(game)
+    /** Cartas (no de listas) del juego elegido. */
+    val ownedHere get() = owned.filter { it.card.game == game }
+    /** Cartas de una colección o lista; en la general, solo las del juego elegido. */
+    fun entriesIn(b: Binder) = collection.filter { it.binderId == b.id && (b.game != null || it.card.game == game) }
     fun isList(binderId: String) = binders.firstOrNull { it.id == binderId }?.isList == true
     fun isLocked(binderId: String) = binders.firstOrNull { it.id == binderId }?.locked == true
 
@@ -714,15 +729,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         save()
     }
 
-    fun entriesOf(binderId: String?) =
-        if (binderId == null) collection.toList() else collection.filter { it.binderId == binderId }
+    fun entriesOf(binderId: String?) = when {
+        binderId == null -> collection.toList()
+        else -> binders.firstOrNull { it.id == binderId }?.let { entriesIn(it) } ?: collection.filter { it.binderId == binderId }
+    }
 
     fun ownedCount(card: Card) = owned.filter { it.card.key == card.key }.sumOf { it.quantity }
 
     // ------------------------------------------------------------ Carpetas
 
     fun addBinder(name: String, isList: Boolean = false): Binder {
-        val b = Binder.new(name.ifBlank { if (isList) "Lista" else "Colección" }, binders.size % BINDER_COLORS.size, isList)
+        val b = Binder.new(name.ifBlank { if (isList) "Lista" else "Colección" }, binders.size % BINDER_COLORS.size, isList, game)
         binders.add(b); save(); return b
     }
 

@@ -435,6 +435,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "«Guardar…» te deja elegir una colección o lista. «CardTrader» sube las cartas que elijas a tu stock.",
     "Colección y listas" to
         "Una colección es lo que tienes; una lista es lo que buscas. Cada una tiene un color que puedes cambiar.\n\n" +
+        "Cada colección y lista es de un juego: el que tengas elegido arriba en Inicio. Al cambiar de juego solo ves las suyas, y las nuevas se crean en el juego elegido. La «Colección general» se ve en todos los juegos, pero mostrando solo las cartas de ese juego. Las que ya tenías se han repartido según el juego de sus cartas (las vacías, en Magic).\n\n" +
         "Menú ⋮ de Colección: actualizar precios, añadir un mazo precon, exportar todo en CSV (Cardmarket o CardTrader) y ver tu stock de CardTrader.\n" +
         "Dentro de una colección, su propio ⋮: compartir, exportar, importar CSV, historial de importaciones (con deshacer), renombrar, cambiar color, candado y eliminar.\n\n" +
         "Candado 🔒: en el ⋮ de cada colección o lista, «Poner candado». Mientras lo tenga, no se puede eliminar la colección, ni quitar o mover sus cartas, ni subirlas a CardTrader. Esas opciones salen en gris y no hacen nada. Exportar y compartir en CSV sí siguen funcionando. Con «Quitar candado» vuelve todo a la normalidad.",
