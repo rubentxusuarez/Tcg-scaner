@@ -63,10 +63,13 @@ import coil.decode.SvgDecoder
 class TcgApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
-        Cardmarket.init(this)
-        MtgLocal.init(this)
-        GamesLocal.init(this)
-        AppLog.init(this)
+        // El registro de errores se instala lo primero, para apuntar también los fallos al arrancar
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        if (previous !is CrashLog) Thread.setDefaultUncaughtExceptionHandler(CrashLog(this, previous))
+        fun safe(name: String, block: () -> Unit) = runCatching(block).onFailure {
+            AppLog.i("app", "Fallo al iniciar $name: ${it.javaClass.simpleName}: ${it.message}")
+        }
+        safe("registro") { AppLog.init(this) }
         // Modo seguro: si el arranque anterior no llegó a terminar (la app se cerró al abrir),
         // se vuelve a la letra normal, sin fondos ni abanico de cartas, para que pueda abrir.
         // Si falla dos veces seguidas, también se empieza la partida del contador de nuevo.
@@ -79,10 +82,13 @@ class TcgApp : Application(), ImageLoaderFactory {
             if (fails >= 2) getSharedPreferences("life", MODE_PRIVATE).edit().clear().commit()
         }
         boot.edit().putBoolean("starting", true).putInt("fails", fails).commit()
-        Look.init(this)
-        LifeStore.init(this)
-        CtUploadHistory.init(this)
-        PreconDecks.init(this)
+        safe("Cardmarket") { Cardmarket.init(this) }
+        safe("base de Magic") { MtgLocal.init(this) }
+        safe("base de juegos") { GamesLocal.init(this) }
+        safe("personalizar") { Look.init(this) }
+        safe("partida") { LifeStore.init(this) }
+        safe("historial de subidas") { CtUploadHistory.init(this) }
+        safe("mazos precon") { PreconDecks.init(this) }
     }
 
     /**

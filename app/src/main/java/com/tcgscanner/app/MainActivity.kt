@@ -41,9 +41,6 @@ class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Si la app se cierra por un error, se guarda el detalle para enseñarlo al volver a abrirla
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        if (previous !is CrashLog) Thread.setDefaultUncaughtExceptionHandler(CrashLog(filesDir, previous))
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
@@ -155,18 +152,28 @@ fun App(vm: AppViewModel = viewModel()) {
 
 
 /** Guarda el último error que cerró la app en last_crash.txt. */
-class CrashLog(private val dir: java.io.File, private val next: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
+class CrashLog(private val ctx: android.content.Context, private val next: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
     override fun uncaughtException(t: Thread, e: Throwable) {
         runCatching {
             val sw = java.io.StringWriter()
             e.printStackTrace(java.io.PrintWriter(sw))
             val rt = Runtime.getRuntime()
-            java.io.File(dir, "last_crash.txt").writeText(
-                "TCG Lens build ${BuildConfig.VERSION_CODE} · ${java.util.Date()}\n" +
-                    "Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}\n" +
-                    "Memoria usada ${(rt.totalMemory() - rt.freeMemory()) / 1048576} MB de ${rt.maxMemory() / 1048576} MB\n\n" +
-                    sw.toString().take(12000)
-            )
+            val text = "TCG Lens build ${BuildConfig.VERSION_CODE} · ${java.util.Date()}\n" +
+                "Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}\n" +
+                "Memoria usada ${(rt.totalMemory() - rt.freeMemory()) / 1048576} MB de ${rt.maxMemory() / 1048576} MB\n\n" +
+                sw.toString().take(12000)
+            java.io.File(ctx.filesDir, "last_crash.txt").writeText(text)
+            // Copia en la carpeta Descargas del móvil, para poder verla aunque la app no llegue a abrir
+            if (android.os.Build.VERSION.SDK_INT >= 29) runCatching {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "TCGLens_error.txt")
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                }
+                ctx.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)?.let { uri ->
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                }
+            }
         }
         AppLog.i("crash", e.javaClass.simpleName + ": " + (e.message ?: ""))
         next?.uncaughtException(t, e)
