@@ -63,10 +63,14 @@ object PreconDecks {
     val storedCount: Int get() = cache?.size ?: 0
 
     /** Sin conexión o si MTGJSON no responde, devuelve una lista vacía (nunca cierra la app). */
+    /** El servidor de MTGJSON no respondió la última vez. */
+    var unreachable by androidx.compose.runtime.mutableStateOf(false)
+
     private fun fetchRemote(): List<DeckInfo> = try {
-        fetchRemoteOrThrow()
+        fetchRemoteOrThrow().also { unreachable = false }
     } catch (e: Exception) {
         AppLog.i("mazos", "Sin conexión con MTGJSON: ${e.javaClass.simpleName}")
+        unreachable = true
         emptyList()
     }
 

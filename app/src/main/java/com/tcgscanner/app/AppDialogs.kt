@@ -388,7 +388,9 @@ fun CardBaseDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 Pad(8)
                 Text("Mazos Commander", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 Text(
-                    if (PreconDecks.storedCount > 0) "✓ ${PreconDecks.storedCount} mazos en la lista" else "✗ Lista no descargada",
+                    if (PreconDecks.storedCount > 0) "✓ ${PreconDecks.storedCount} mazos en la lista"
+                    else if (PreconDecks.unreachable) "✗ Lista no descargada: MTGJSON no responde desde tu conexión. Prueba más tarde o con otra red (Wi-Fi o datos)."
+                    else "✗ Lista no descargada",
                     color = if (PreconDecks.storedCount > 0) Color.Unspecified else Down,
                 )
                 GamesLocal.games.forEach { g ->
@@ -398,6 +400,7 @@ fun CardBaseDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     val total = GamesLocal.totalSets(g)
                     Text(
                         if (cards > 0) "✓ $cards cartas · $sets" + (if (total > 0) "/$total" else "") + " ediciones"
+                        else if (g in GamesLocal.unreachable) "✗ No descargada: su servidor no responde desde tu conexión. Prueba más tarde o con otra red (Wi-Fi o datos)."
                         else "✗ No descargada",
                         color = if (cards > 0 && (total == 0 || sets >= total)) Color.Unspecified else Down,
                     )

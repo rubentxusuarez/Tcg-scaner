@@ -22,6 +22,9 @@ object GamesLocal {
     var count by mutableStateOf(0)
         private set
 
+    /** Juegos cuyo servidor no respondió en la última descarga. */
+    val unreachable = androidx.compose.runtime.mutableStateListOf<Game>()
+
     /** Por juego: cartas guardadas y ediciones guardadas. */
     var summary by mutableStateOf<Map<Game, Pair<Int, Int>>>(emptyMap())
         private set
@@ -100,7 +103,12 @@ object GamesLocal {
             for (g in games) {
                 status = "${g.label}: buscando ediciones…"
                 val sets = CardApi.sets(g)
-                if (sets.isEmpty()) { AppLog.i("juegos", "${g.short}: no se pudo leer la lista de ediciones"); continue }
+                if (sets.isEmpty()) {
+                    AppLog.i("juegos", "${g.short}: no se pudo leer la lista de ediciones")
+                    if (g !in unreachable) unreachable += g
+                    continue
+                }
+                unreachable -= g
                 prefs.edit().putInt("total_${g.name}", sets.size).apply()
                 sets.forEachIndexed { i, set ->
                     val f = file(g, set.code)
