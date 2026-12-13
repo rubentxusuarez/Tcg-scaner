@@ -47,6 +47,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
+        // Si la app sigue abierta a los 8 s, el arranque ha ido bien (ver modo seguro en TcgApp)
+        window.decorView.postDelayed({
+            getSharedPreferences("boot", MODE_PRIVATE).edit().putBoolean("starting", false).putInt("fails", 0).apply()
+        }, 8000)
         setContent {
             MaterialTheme(colorScheme = AppColors, typography = Look.typography()) {
                 // Pantalla de carga: como mínimo 1,2 s y hasta que estén los datos cargados

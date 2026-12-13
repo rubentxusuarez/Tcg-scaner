@@ -67,6 +67,18 @@ class TcgApp : Application(), ImageLoaderFactory {
         MtgLocal.init(this)
         GamesLocal.init(this)
         AppLog.init(this)
+        // Modo seguro: si el arranque anterior no llegó a terminar (la app se cerró al abrir),
+        // se vuelve a la letra normal, sin fondos ni abanico de cartas, para que pueda abrir.
+        // Si falla dos veces seguidas, también se empieza la partida del contador de nuevo.
+        val boot = getSharedPreferences("boot", MODE_PRIVATE)
+        val fails = boot.getInt("fails", 0) + if (boot.getBoolean("starting", false)) 1 else 0
+        if (boot.getBoolean("starting", false)) {
+            AppLog.i("app", "El arranque anterior falló ($fails): modo seguro (letra y fondos por defecto)")
+            getSharedPreferences("look", MODE_PRIVATE).edit().clear().commit()
+            getSharedPreferences("settings", MODE_PRIVATE).edit().remove("splash_cards").commit()
+            if (fails >= 2) getSharedPreferences("life", MODE_PRIVATE).edit().clear().commit()
+        }
+        boot.edit().putBoolean("starting", true).putInt("fails", fails).commit()
         Look.init(this)
         LifeStore.init(this)
         CtUploadHistory.init(this)
