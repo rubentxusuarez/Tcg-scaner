@@ -89,6 +89,7 @@ class TcgApp : Application(), ImageLoaderFactory {
         safe("partida") { LifeStore.init(this) }
         safe("historial de subidas") { CtUploadHistory.init(this) }
         safe("mazos precon") { PreconDecks.init(this) }
+        safe("copia de GitHub") { Mirror.init(this) }
     }
 
     /**

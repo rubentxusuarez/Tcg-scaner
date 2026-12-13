@@ -33,14 +33,26 @@ object CardApi {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    /** GET y devuelve el cuerpo, o null si no es 2xx. */
+    /** Para servidores con copia en GitHub: si no conectan en unos segundos, se usa la copia. */
+    private val quickClient: OkHttpClient by lazy { client.newBuilder().connectTimeout(6, TimeUnit.SECONDS).build() }
+
+    /** GET y devuelve el cuerpo, o null si no es 2xx. MTGJSON y Riftcodex tienen plan B (copia en GitHub). */
     private fun get(url: String): String? {
+        if (!Mirror.handles(url)) return direct(url, client)
+        val r = runCatching { direct(url, quickClient) }
+        r.getOrNull()?.let { return it }
+        Mirror.get(url)?.let { return it }
+        r.exceptionOrNull()?.let { throw it }
+        return null
+    }
+
+    private fun direct(url: String, http: OkHttpClient): String? {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "TCGScanner/2.0 (Android)")
             .header("Accept", "application/json, text/html;q=0.9, */*;q=0.8")
             .build()
-        client.newCall(req).execute().use { resp ->
+        http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
             return resp.body?.string()
         }

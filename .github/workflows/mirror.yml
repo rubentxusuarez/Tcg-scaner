@@ -1,0 +1,34 @@
+name: Copia de datos (mazos Commander y Riftbound)
+
+on:
+  schedule:
+    - cron: "17 4 * * *"   # cada día
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/mirror.yml"
+      - ".github/scripts/mirror.py"
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Descargar y preparar la copia
+        run: python .github/scripts/mirror.py
+      - name: Publicar en la versión «datos»
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: datos
+          name: Datos para la app (copia diaria)
+          body: Copia diaria de MTGJSON (mazos Commander) y Riftbound para cuando sus servidores no responden desde España. No es una versión de la app.
+          prerelease: true
+          make_latest: false
+          files: mirror.json.gz

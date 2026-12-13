@@ -413,6 +413,10 @@ fun CardBaseDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 }
                 Pad(8)
                 val st = MtgLocal.status.ifBlank { GamesLocal.status }
+                if (Mirror.used) Text(
+                    "Mazos Commander o Riftbound se han bajado de la copia de GitHub (sus servidores no respondían).",
+                    color = Muted, style = MaterialTheme.typography.bodySmall,
+                )
                 if (vm.baseStep.isNotBlank()) Text(
                     (if (busy) "⬇ " else "") + vm.baseStep, color = if (busy) Amber else Muted,
                     style = MaterialTheme.typography.bodySmall,
@@ -453,6 +457,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Una colección es lo que tienes; una lista es lo que buscas. Cada una tiene un color que puedes cambiar.\n\n" +
         "Cada colección y lista es de un juego: el que tengas elegido arriba en Inicio. Al cambiar de juego solo ves las suyas, y las nuevas se crean en el juego elegido. La «Colección general» se ve en todos los juegos, pero mostrando solo las cartas de ese juego. Las que ya tenías se han repartido según el juego de sus cartas (las vacías, en Magic).\n\n" +
         "Menú ⋮ de Colección: actualizar precios, añadir un mazo precon, exportar todo en CSV (Cardmarket o CardTrader) y ver tu stock de CardTrader.\n" +
+        "Mazos Commander y Riftbound: si sus servidores no responden (en España pasa a menudo cuando hay fútbol), la app los baja de una copia diaria guardada en GitHub.\n" +
         "Importar CSV: botón «Importar CSV» en Colección (o en ⋮). Vale el CSV de Cardmarket y el que exporta ManaBox (con foil, idioma, estado y precio de compra). Al abrirlo eliges si va a una colección, a una lista, a un mazo o a una nueva; un CSV de ManaBox va siempre a Magic. Se puede deshacer en ⋮ › Historial de importaciones de esa colección.\n" +
         "Dentro de una colección, su propio ⋮: compartir, exportar, importar CSV, historial de importaciones (con deshacer), renombrar, cambiar color, candado y eliminar.\n\n" +
         "Candado 🔒: en el ⋮ de cada colección o lista, «Poner candado». Mientras lo tenga, no se puede eliminar la colección, ni quitar o mover sus cartas, ni subirlas a CardTrader. Esas opciones salen en gris y no hacen nada. Exportar y compartir en CSV sí siguen funcionando. Con «Quitar candado» vuelve todo a la normalidad.",
