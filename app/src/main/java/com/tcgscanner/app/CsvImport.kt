@@ -3,6 +3,8 @@ package com.tcgscanner.app
 /**
  * Importar CSV con las columnas de Cardmarket:
  * cardmarketId,quantity,name,set,setCode,cn,condition,language,isSigned,price,comment,buyPrice
+ * o el CSV que exporta ManaBox:
+ * Name,Set code,Set name,Collector number,Foil,Rarity,Quantity,ManaBox ID,Scryfall ID,Purchase price,…,Condition,Language,…
  */
 object CsvImport {
 
@@ -10,7 +12,44 @@ object CsvImport {
         val cardmarketId: Long?, val quantity: Int, val name: String, val set: String, val setCode: String,
         val cn: String, val condition: String, val language: String, val signed: Boolean,
         val comment: String, val buyPrice: Double?,
+        val foil: Boolean = false,
     )
+
+    /** ManaBox (solo Magic) o null si es el formato de Cardmarket. */
+    fun detectGame(text: String): Game? {
+        val h = text.removePrefix("\uFEFF").lineSequence().firstOrNull()?.lowercase() ?: return null
+        return if ("manabox id" in h || "scryfall id" in h) Game.MTG else null
+    }
+
+    private val LANG_CODES = mapOf(
+        "en" to "English", "es" to "Spanish", "fr" to "French", "de" to "German", "it" to "Italian", "pt" to "Portuguese",
+        "ja" to "Japanese", "ko" to "Korean", "ru" to "Russian", "zhs" to "S-Chinese", "zh" to "S-Chinese", "zht" to "T-Chinese",
+    )
+    private val MB_CONDITIONS = mapOf(
+        "mint" to "MT", "near_mint" to "NM", "excellent" to "EX", "good" to "GD",
+        "light_played" to "LP", "lightly_played" to "LP", "played" to "PL", "poor" to "PO",
+    )
+
+    private fun parseManaBox(lines: List<String>): List<Row> {
+        val header = split(lines.first()).map { it.lowercase() }
+        fun idx(n: String) = header.indexOf(n)
+        val iName = idx("name"); val iSetCode = idx("set code"); val iSet = idx("set name"); val iCn = idx("collector number")
+        val iFoil = idx("foil"); val iQty = idx("quantity"); val iBuy = idx("purchase price"); val iCond = idx("condition")
+        val iLang = idx("language"); val iSigned = idx("signed")
+        return lines.drop(1).map { l ->
+            val c = split(l)
+            fun at(i: Int) = if (i in c.indices) c[i] else ""
+            Row(
+                cardmarketId = null, quantity = at(iQty).toIntOrNull()?.coerceAtLeast(1) ?: 1,
+                name = at(iName), set = at(iSet), setCode = at(iSetCode).uppercase(), cn = at(iCn),
+                condition = MB_CONDITIONS[at(iCond).lowercase()] ?: "NM",
+                language = LANG_CODES[at(iLang).lowercase()] ?: "English",
+                signed = at(iSigned).lowercase() == "true", comment = "",
+                buyPrice = at(iBuy).replace(',', '.').toDoubleOrNull(),
+                foil = at(iFoil).lowercase().let { it == "foil" || it == "etched" },
+            )
+        }
+    }
 
     /** Separa una línea CSV respetando comillas. */
     private fun split(line: String): List<String> {
@@ -35,6 +74,7 @@ object CsvImport {
     fun parse(text: String): List<Row> {
         val lines = text.removePrefix("﻿").lines().map { it.trim() }.filter { it.isNotEmpty() }
         if (lines.isEmpty()) return emptyList()
+        if (detectGame(lines.first()) != null) return parseManaBox(lines)
         val header = split(lines.first()).map { it.lowercase() }
         fun idx(n: String) = header.indexOf(n.lowercase())
         val iId = idx("cardmarketId"); val iQty = idx("quantity"); val iName = idx("name"); val iSet = idx("set")

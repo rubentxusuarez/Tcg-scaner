@@ -125,6 +125,20 @@ fun CollectionScreen(vm: AppViewModel) {
     val listsTab = vm.collectionTabLists
     val export = rememberCsvExporter(vm)
     val exportCt = rememberCsvExporter(vm, cardTrader = true)
+    // Importar un CSV (Cardmarket o ManaBox): luego se elige colección, lista o una nueva
+    val ctx = LocalContext.current
+    val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val text = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.reader().readText() } }.getOrNull()
+            val name = runCatching {
+                ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull()?.substringBeforeLast('.') ?: "Importación"
+            if (text == null) Toast.makeText(ctx, "No se ha podido leer el archivo", Toast.LENGTH_SHORT).show()
+            else vm.incoming = name to text
+        }
+    }
+    fun pickCsv() = csvPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "*/*"))
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 90.dp)) {
@@ -134,6 +148,7 @@ fun CollectionScreen(vm: AppViewModel) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Más") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Actualizar precios") }, onClick = { menu = false; vm.refreshPrices() })
+                            DropdownMenuItem(text = { Text("Importar CSV (Cardmarket o ManaBox)…") }, onClick = { menu = false; pickCsv() })
                             DropdownMenuItem(text = { Text("Añadir mazo precon (Commander)…") },
                                 onClick = { menu = false; vm.showPrecon = true })
                             DropdownMenuItem(text = { Text("Exportar todas las colecciones (CSV)") },
@@ -176,6 +191,10 @@ fun CollectionScreen(vm: AppViewModel) {
                     BigButton("Ver todas mis cartas de ${vm.game.label}") { vm.open(Route.BinderView(null)) }
                     Pad(4)
                 }
+                androidx.compose.material3.OutlinedButton(onClick = { pickCsv() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Importar CSV (Cardmarket o ManaBox)")
+                }
+                Pad(4)
                 SearchBox(filter, { filter = it }, if (listsTab) "Buscar listas" else "Buscar colecciones")
             }
             val f = filter.trim().lowercase()
@@ -358,7 +377,7 @@ fun BinderScreen(vm: AppViewModel, binderId: String?) {
                                 })
                             DropdownMenuItem(text = { Text("Historial de importaciones") },
                                 onClick = { menu = false; showImports = true })
-                            if (binderId != null) DropdownMenuItem(text = { Text("Importar CSV (Cardmarket)") },
+                            if (binderId != null) DropdownMenuItem(text = { Text("Importar CSV aquí (Cardmarket o ManaBox)") },
                                 onClick = { menu = false; importer.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "*/*")) })
                             DropdownMenuItem(text = { Text(if (grid) "Ver como lista" else "Ver como cuadrícula") },
                                 onClick = { menu = false; grid = !grid })

@@ -231,6 +231,8 @@ fun BackupDialog(vm: AppViewModel, onDismiss: () -> Unit) {
 @Composable
 private fun IncomingDialog(vm: AppViewModel, name: String, text: String) {
     val rows = remember(text) { CsvImport.parse(text) }
+    // ManaBox es siempre Magic; si no, el juego elegido en la app
+    val g = remember(text) { CsvImport.detectGame(text) ?: vm.game }
     var kind by remember { mutableStateOf(0) }           // 0 colección, 1 lista, 2 mazo
     var target by remember { mutableStateOf("__new") }
     var newName by remember { mutableStateOf(name) }
@@ -241,15 +243,19 @@ private fun IncomingDialog(vm: AppViewModel, name: String, text: String) {
         text = {
             Column {
                 Text("${rows.size} cartas distintas · ${rows.sumOf { it.quantity }} copias")
+                Text(
+                    (if (CsvImport.detectGame(text) != null) "Formato ManaBox" else "Formato Cardmarket") + " · ${g.label}",
+                    color = Muted, style = MaterialTheme.typography.bodySmall,
+                )
                 Pad(6)
                 Text("¿Dónde lo guardas?", color = Muted, style = MaterialTheme.typography.labelMedium)
                 ChipRow(listOf("0" to "Colección", "1" to "Lista", "2" to "Mazo"), kind.toString()) {
                     kind = it.toInt(); target = "__new"
                 }
                 val options = when (kind) {
-                    0 -> vm.collections.map { it.id to it.name }
-                    1 -> vm.lists.map { it.id to it.name }
-                    else -> vm.decks.map { it.id to it.name }
+                    0 -> vm.collectionsFor(g).map { it.id to it.name }
+                    1 -> vm.listsFor(g).map { it.id to it.name }
+                    else -> vm.decks.filter { it.game == g }.map { it.id to it.name }
                 }
                 ChipRow(listOf("__new" to "+ Nueva") + options, target) { target = it }
                 if (target == "__new") {
@@ -266,7 +272,7 @@ private fun IncomingDialog(vm: AppViewModel, name: String, text: String) {
                 when (kind) {
                     2 -> vm.importCsvToDeck(text, target.takeIf { it != "__new" }, nm, null, done)
                     else -> {
-                        val id = if (target == "__new") vm.addBinder(nm, kind == 1).id else target
+                        val id = if (target == "__new") vm.addBinder(nm, kind == 1, g).id else target
                         vm.importCsv(text, id, done)
                     }
                 }
@@ -440,6 +446,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Una colección es lo que tienes; una lista es lo que buscas. Cada una tiene un color que puedes cambiar.\n\n" +
         "Cada colección y lista es de un juego: el que tengas elegido arriba en Inicio. Al cambiar de juego solo ves las suyas, y las nuevas se crean en el juego elegido. La «Colección general» se ve en todos los juegos, pero mostrando solo las cartas de ese juego. Las que ya tenías se han repartido según el juego de sus cartas (las vacías, en Magic).\n\n" +
         "Menú ⋮ de Colección: actualizar precios, añadir un mazo precon, exportar todo en CSV (Cardmarket o CardTrader) y ver tu stock de CardTrader.\n" +
+        "Importar CSV: botón «Importar CSV» en Colección (o en ⋮). Vale el CSV de Cardmarket y el que exporta ManaBox (con foil, idioma, estado y precio de compra). Al abrirlo eliges si va a una colección, a una lista, a un mazo o a una nueva; un CSV de ManaBox va siempre a Magic. Se puede deshacer en ⋮ › Historial de importaciones de esa colección.\n" +
         "Dentro de una colección, su propio ⋮: compartir, exportar, importar CSV, historial de importaciones (con deshacer), renombrar, cambiar color, candado y eliminar.\n\n" +
         "Candado 🔒: en el ⋮ de cada colección o lista, «Poner candado». Mientras lo tenga, no se puede eliminar la colección, ni quitar o mover sus cartas, ni subirlas a CardTrader. Esas opciones salen en gris y no hacen nada. Exportar y compartir en CSV sí siguen funcionando. Con «Quitar candado» vuelve todo a la normalidad.",
     "Mazos precon de Commander" to

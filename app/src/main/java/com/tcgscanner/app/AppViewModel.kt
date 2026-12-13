@@ -561,7 +561,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (card == null) failed += r.name.ifBlank { r.cn }
                 else {
                     val entry = CollectionEntry(
-                        card, r.quantity, false, 0L, binderId, null,
+                        card, r.quantity, r.foil, 0L, binderId, null,
                         r.language.ifBlank { "English" }, r.condition.ifBlank { "NM" },
                         r.signed, r.comment, r.buyPrice,
                     )
@@ -738,8 +738,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ Carpetas
 
-    fun addBinder(name: String, isList: Boolean = false): Binder {
-        val b = Binder.new(name.ifBlank { if (isList) "Lista" else "Colección" }, binders.size % BINDER_COLORS.size, isList, game)
+    fun addBinder(name: String, isList: Boolean = false, inGame: Game = game): Binder {
+        val b = Binder.new(name.ifBlank { if (isList) "Lista" else "Colección" }, binders.size % BINDER_COLORS.size, isList, inGame)
         binders.add(b); save(); return b
     }
 
