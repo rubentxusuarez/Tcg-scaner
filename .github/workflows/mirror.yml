@@ -9,6 +9,7 @@ on:
     paths:
       - ".github/workflows/mirror.yml"
       - ".github/scripts/mirror.py"
+      - ".github/scripts/rules_es.py"
 
 permissions:
   contents: write
@@ -23,6 +24,11 @@ jobs:
           python-version: "3.12"
       - name: Descargar y preparar la copia
         run: python .github/scripts/mirror.py
+      - name: Reglas completas de Magic en español
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y -qq poppler-utils >/dev/null
+          python .github/scripts/rules_es.py
       - name: Publicar en la versión «datos»
         uses: softprops/action-gh-release@v2
         with:
@@ -31,4 +37,7 @@ jobs:
           body: Copia diaria de MTGJSON (mazos Commander) y Riftbound para cuando sus servidores no responden desde España. No es una versión de la app.
           prerelease: true
           make_latest: false
-          files: mirror.json.gz
+          files: |
+            mirror.json.gz
+            rules_es.json.gz
+          fail_on_unmatched_files: false
