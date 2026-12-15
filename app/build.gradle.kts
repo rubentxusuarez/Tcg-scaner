@@ -79,5 +79,6 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("com.google.zxing:core:3.5.3")   // código QR para compartir la app
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

@@ -90,6 +90,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var showHelp by mutableStateOf(false)
     var showAbout by mutableStateOf(false)
     var showSuggest by mutableStateOf(false)
+    var showShareApp by mutableStateOf(false)
     var showPrecon by mutableStateOf(false)
 
     /** Aviso al abrir la app: hay cartas nuevas por descargar (null = nada que avisar). */

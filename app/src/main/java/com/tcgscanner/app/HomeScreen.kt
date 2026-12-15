@@ -97,6 +97,8 @@ fun HomeScreen(vm: AppViewModel) {
                             onClick = { gear = false; vm.showHelp = true })
                         DropdownMenuItem(text = { Text("Registro de la app (logs)") },
                             onClick = { gear = false; vm.showLog = true })
+                        DropdownMenuItem(text = { Text("Compartir la aplicación (QR)") },
+                            onClick = { gear = false; vm.showShareApp = true })
                         DropdownMenuItem(text = { Text("Enviar una sugerencia") },
                             onClick = { gear = false; vm.showSuggest = true })
                         DropdownMenuItem(text = { Text("Acerca de") },

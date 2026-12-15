@@ -55,6 +55,7 @@ fun AppDialogs(vm: AppViewModel) {
     if (vm.showHelp) HelpDialog { vm.showHelp = false }
     if (vm.showAbout) AboutDialog { vm.showAbout = false }
     if (vm.showSuggest) SuggestDialog { vm.showSuggest = false }
+    if (vm.showShareApp) ShareAppDialog { vm.showShareApp = false }
     if (vm.showPrecon) PreconDialog(vm) { vm.showPrecon = false }
     if (vm.showCtAuto) CtAutoPriceDialog(vm) { vm.showCtAuto = false }
     if (inc != null) IncomingDialog(vm, inc.first, inc.second)
@@ -458,6 +459,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Una colección es lo que tienes; una lista es lo que buscas. Cada una tiene un color que puedes cambiar.\n\n" +
         "Cada colección y lista es de un juego: el que tengas elegido arriba en Inicio. Al cambiar de juego solo ves las suyas, y las nuevas se crean en el juego elegido. La «Colección general» se ve en todos los juegos, pero mostrando solo las cartas de ese juego. Las que ya tenías se han repartido según el juego de sus cartas (las vacías, en Magic).\n\n" +
         "Menú ⋮ de Colección: actualizar precios, añadir un mazo precon, exportar todo en CSV (Cardmarket o CardTrader) y ver tu stock de CardTrader.\n" +
+        "Compartir la app: ⚙ → «Compartir la aplicación (QR)». Quien escanee el QR con la cámara se baja directamente la última versión (TCGLens.apk) y al terminar pulsa «Abrir» para instalarla (Android pedirá permitir instalar desde el navegador la primera vez). También puedes mandar el enlace o el propio APK (por Quick Share, WhatsApp…, sin internet).\n" +
         "Sugerencias: ⚙ → «Enviar una sugerencia». Escribes la idea o el fallo y se abre tu app de correo con el mensaje para el autor ya preparado.\n" +
         "Mazos Commander y Riftbound: si sus servidores no responden (en España pasa a menudo cuando hay fútbol), la app los baja de una copia diaria guardada en GitHub.\n" +
         "Importar CSV: botón «Importar CSV» en Colección (o en ⋮). Vale el CSV de Cardmarket y el que exporta ManaBox (con foil, idioma, estado y precio de compra). Al abrirlo eliges si va a una colección, a una lista, a un mazo o a una nueva; un CSV de ManaBox va siempre a Magic. Se puede deshacer en ⋮ › Historial de importaciones de esa colección.\n" +
