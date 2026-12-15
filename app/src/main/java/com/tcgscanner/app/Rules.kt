@@ -120,7 +120,7 @@ object MagicRules {
 private sealed class RulesView {
     object Root : RulesView()
     data class Chap(val c: MagicRules.Chapter) : RulesView()
-    data class Sect(val c: MagicRules.Chapter, val s: MagicRules.Section) : RulesView()
+    data class Sect(val c: MagicRules.Chapter, val s: MagicRules.Section, val ruleId: String? = null) : RulesView()
     object Glossary : RulesView()
 }
 
@@ -131,6 +131,7 @@ fun RulesScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { MagicRules.load(ctx) }
     var view by remember { mutableStateOf<RulesView>(RulesView.Root) }
     var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
     fun back() {
         view = when (val v = view) {
             is RulesView.Sect -> RulesView.Chap(v.c)
@@ -138,8 +139,8 @@ fun RulesScreen(vm: AppViewModel) {
             RulesView.Root -> { vm.back(); RulesView.Root }
         }
     }
-    BackHandler(enabled = query.isBlank() && view != RulesView.Root) { back() }
-    BackHandler(enabled = query.isNotBlank()) { query = "" }
+    BackHandler(enabled = !searching && view != RulesView.Root) { back() }
+    BackHandler(enabled = searching) { searching = false; query = "" }
     val doc = MagicRules.doc
     val title = when (val v = view) {
         is RulesView.Sect -> v.s.title
@@ -151,9 +152,17 @@ fun RulesScreen(vm: AppViewModel) {
         TopBar(
             title,
             subtitle = doc?.let { "Reglas completas · ${MagicRules.prettyDate(it.date)}" },
-            onBack = { if (query.isNotBlank()) query = "" else back() },
+            onBack = { if (searching) { searching = false; query = "" } else back() },
+            actions = {
+                androidx.compose.material3.IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
+                    androidx.compose.material3.Icon(
+                        if (searching) androidx.compose.material.icons.Icons.Default.Close else androidx.compose.material.icons.Icons.Default.Search,
+                        contentDescription = "Buscar",
+                    )
+                }
+            },
         )
-        SearchBox(query, { query = it }, "Buscar: número (702.19) o palabra (arrollar)")
+        if (searching) SearchBox(query, { query = it }, "Concepto (arrollar, mana, pila) o número (702.19)")
         when {
             doc == null && MagicRules.loading -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Pad(40); CircularProgressIndicator(color = Accent.color); Pad(10)
@@ -163,8 +172,17 @@ fun RulesScreen(vm: AppViewModel) {
                 Text(MagicRules.error ?: "Reglas no disponibles", color = Muted)
                 TextButton(onClick = { scope.launch { MagicRules.load(ctx, force = true) } }) { Text("Reintentar") }
             }
-            query.isNotBlank() -> RulesSearch(doc, query) { c, s -> query = ""; view = RulesView.Sect(c, s) }
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            searching && query.isNotBlank() -> RulesSearch(doc, query) { c, s, id -> searching = false; query = ""; view = RulesView.Sect(c, s, id) }
+            else -> {
+              val list = androidx.compose.foundation.lazy.rememberLazyListState()
+              LaunchedEffect(view) {
+                  val v = view
+                  if (v is RulesView.Sect && v.ruleId != null) {
+                      val i = v.s.rules.indexOfFirst { it.id == v.ruleId }
+                      if (i >= 0) list.scrollToItem(i)
+                  } else list.scrollToItem(0)
+              }
+              LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
                 when (val v = view) {
                     RulesView.Root -> {
                         items(doc.chapters) { c -> RuleRow(c.num + ".", c.title) { view = RulesView.Chap(c) } }
@@ -182,6 +200,7 @@ fun RulesScreen(vm: AppViewModel) {
                     is RulesView.Sect -> items(v.s.rules) { r -> RuleText(r) }
                     RulesView.Glossary -> items(doc.glossary) { g -> TermText(g) }
                 }
+              }
             }
         }
     }
@@ -218,23 +237,37 @@ private fun TermText(g: MagicRules.Term) {
 }
 
 @Composable
-private fun RulesSearch(doc: MagicRules.Doc, query: String, openSection: (MagicRules.Chapter, MagicRules.Section) -> Unit) {
-    val q = query.trim().lowercase()
+private fun RulesSearch(doc: MagicRules.Doc, query: String, openSection: (MagicRules.Chapter, MagicRules.Section, String?) -> Unit) {
+    val q = plain(query.trim())
     val byNumber = q.first().isDigit()
+    // Secciones cuyo título es el concepto (p. ej. «702.19. Arrollar»)
+    val sections = remember(doc, q) {
+        if (byNumber) doc.chapters.flatMap { c -> c.sections.filter { it.num.startsWith(q.take(3)) && q.length <= 4 }.map { c to it } }
+        else doc.chapters.flatMap { c -> c.sections.filter { plain(it.title).contains(q) }.map { c to it } }
+    }
     val results = remember(doc, q) {
         val out = mutableListOf<Triple<MagicRules.Chapter, MagicRules.Section, MagicRules.Rule>>()
         for (c in doc.chapters) for (s in c.sections) for (r in s.rules) {
-            val hit = if (byNumber) r.id.startsWith(q) else r.text.lowercase().contains(q)
+            val hit = if (byNumber) r.id.startsWith(q) else plain(r.text).contains(q)
             if (hit) out += Triple(c, s, r)
             if (out.size >= 300) break
         }
-        out
+        // Primero los encabezados del concepto (p. ej. «702.19 Arrollar») y sus apartados
+        val heads = out.filter { (_, _, r) -> !r.id.last().isLetter() && plain(r.text).let { it.startsWith(q) && it.length < 60 } }
+            .map { it.third.id }.toSet()
+        out.sortedBy { (_, _, r) -> if (heads.any { h -> r.id == h || r.id.startsWith(h) && r.id.last().isLetter() && r.id.length == h.length + 1 }) 0 else 1 }
     }
-    val terms = remember(doc, q) { if (byNumber) emptyList() else doc.glossary.filter { it.term.lowercase().contains(q) } }
+    val terms = remember(doc, q) {
+        if (byNumber) emptyList() else doc.glossary.filter { plain(it.term).contains(q) }.sortedBy { if (plain(it.term).startsWith(q)) 0 else 1 }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         if (terms.isNotEmpty()) {
-            item { Text("Glosario", color = Muted, modifier = Modifier.padding(start = 16.dp, top = 8.dp)) }
+            item { Text("Conceptos (glosario)", color = Muted, modifier = Modifier.padding(start = 16.dp, top = 8.dp)) }
             items(terms) { g -> TermText(g) }
+        }
+        if (sections.isNotEmpty() && !byNumber) {
+            item { Text("Secciones", color = Muted, modifier = Modifier.padding(start = 16.dp, top = 8.dp)) }
+            items(sections) { (c, s) -> RuleRow(s.num + ".", s.title) { openSection(c, s, null) } }
         }
         item {
             Text(
@@ -243,7 +276,7 @@ private fun RulesSearch(doc: MagicRules.Doc, query: String, openSection: (MagicR
             )
         }
         items(results) { (c, s, r) ->
-            Column(Modifier.clickable { openSection(c, s) }) {
+            Column(Modifier.clickable { openSection(c, s, r.id) }) {
                 Text("${s.num}. ${s.title}", color = Muted, style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(start = 16.dp, top = 6.dp))
                 RuleText(r)
@@ -251,3 +284,7 @@ private fun RulesSearch(doc: MagicRules.Doc, query: String, openSection: (MagicR
         }
     }
 }
+
+/** Minúsculas y sin acentos, para buscar «mana» y encontrar «maná». */
+private fun plain(s: String): String =
+    java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
