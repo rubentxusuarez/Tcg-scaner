@@ -130,6 +130,7 @@ fun App(vm: AppViewModel = viewModel()) {
                 is Route.BinderView -> BinderScreen(vm, top.binderId)
                 is Route.DeckView -> DeckScreen(vm, top.deckId)
                 is Route.CtStock -> CardTraderStockScreen(vm)
+                is Route.Rules -> RulesScreen(vm)
             } }
         }
     }

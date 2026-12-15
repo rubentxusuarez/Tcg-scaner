@@ -29,6 +29,7 @@ sealed class Route {
     data class BinderView(val binderId: String?) : Route()   // null = toda la colección
     data class DeckView(val deckId: String) : Route()
     object CtStock : Route()
+    object Rules : Route()
 }
 
 const val BACKUP_NAME = "tcgscanner_copia.json"

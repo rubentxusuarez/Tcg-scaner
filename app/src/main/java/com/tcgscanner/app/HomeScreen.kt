@@ -73,6 +73,7 @@ fun HomeScreen(vm: AppViewModel) {
                 if (vm.update != null) {
                     TextButton(onClick = { vm.updateDismissed = false }) { Text("Actualizar", color = Amber) }
                 }
+                TextButton(onClick = { vm.open(Route.Rules) }) { Text("Reglas", color = Amber) }
                 TextButton(onClick = { vm.openCardTrader() }) { Text("CardTrader", color = Amber) }
                 Box {
                     IconButton(onClick = { gear = true }) { Icon(Icons.Default.Settings, "Ajustes") }
