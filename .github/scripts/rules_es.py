@@ -93,14 +93,20 @@ para = []
 def flush():
     if term and para:
         glossary.append({"term": term, "text": " ".join(para)})
+def ends_sentence(t):
+    return t.rstrip().endswith((".", ".”", "”.", ".)", ":"))
+def looks_like_term(t):
+    t = t.strip()
+    return (len(t) <= 60 and not ends_sentence(t) and not t[0].isdigit()
+            and (t[0].isupper() or t[0] in "“«\"¡¿"))
 for raw in lines[body_end + 1:credits]:
     l = raw.strip()
     if not l:
-        if term and para:
-            flush(); term = None; para = []
         continue
     if term is None:
         term = l
+    elif para and ends_sentence(para[-1]) and looks_like_term(l):
+        flush(); term = l; para = []
     else:
         para.append(l)
 flush()
