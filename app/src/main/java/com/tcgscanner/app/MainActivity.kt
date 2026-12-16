@@ -131,6 +131,7 @@ fun App(vm: AppViewModel = viewModel()) {
                 is Route.DeckView -> DeckScreen(vm, top.deckId)
                 is Route.CtStock -> CardTraderStockScreen(vm)
                 is Route.Rules -> RulesScreen(vm)
+                is Route.Combos -> CombosScreen(vm)
             } }
         }
     }

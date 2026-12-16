@@ -183,12 +183,14 @@ fun DeckScreen(vm: AppViewModel, deckId: String) {
     var rename by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var combos by remember { mutableStateOf(false) }
 
     if (deck == null) {
         Column { TopBar("Mazo", onBack = { vm.back() }); EmptyState("Este mazo ya no existe.") }
         return
     }
 
+    if (combos) DeckCombosDialog(deck) { combos = false }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 90.dp)) {
             item {
@@ -200,6 +202,8 @@ fun DeckScreen(vm: AppViewModel, deckId: String) {
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Más") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                if (deck.game == Game.MTG) DropdownMenuItem(text = { Text("Combos y nivel (bracket)") },
+                                    onClick = { menu = false; combos = true })
                                 DropdownMenuItem(text = { Text("Copiar lista") }, onClick = {
                                     menu = false
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

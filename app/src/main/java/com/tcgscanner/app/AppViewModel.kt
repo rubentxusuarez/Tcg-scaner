@@ -30,6 +30,7 @@ sealed class Route {
     data class DeckView(val deckId: String) : Route()
     object CtStock : Route()
     object Rules : Route()
+    object Combos : Route()
 }
 
 const val BACKUP_NAME = "tcgscanner_copia.json"

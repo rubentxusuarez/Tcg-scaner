@@ -144,6 +144,21 @@ fun CardDetailScreen(vm: AppViewModel, card: Card, fromEntry: CollectionEntry?) 
                     }) { Text("Web") }
                 }
             }
+            if (card.game == Game.MTG) Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val nm = card.oracleName.ifBlank { card.name }
+                OutlinedButton(onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://edhrec.com/route/?cc=" + java.net.URLEncoder.encode(nm, "UTF-8"))))
+                    }
+                }, modifier = Modifier.weight(1f)) { Text("Ver en EDHREC") }
+                OutlinedButton(onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://commanderspellbook.com/search/?q=" + java.net.URLEncoder.encode("card:\"$nm\"", "UTF-8"))))
+                    }
+                }, modifier = Modifier.weight(1f)) { Text("Sus combos") }
+            }
         }
 
         // Lo que tienes de esta carta

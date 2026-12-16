@@ -1,0 +1,369 @@
+package com.tcgscanner.app
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+
+/**
+ * Combos de Commander con la API pública de Commander Spellbook (la misma base de combos que usan
+ * EDHREC y Moxfield): buscar combos, ver cuáles puedes montar con tu colección y estimar el
+ * bracket de un mazo.
+ */
+object Spellbook {
+    private const val BASE = "https://backend.commanderspellbook.com"
+
+    data class ComboCard(val name: String, val image: String?)
+    data class Combo(
+        val id: String, val cards: List<ComboCard>, val produces: List<String>, val steps: String,
+        val mana: String, val prereq: String, val bracket: String, val identity: String, val popularity: Int,
+        val priceEur: String?,
+    ) {
+        val url get() = "https://commanderspellbook.com/combo/$id/"
+    }
+    data class MyCombos(val included: List<Combo>, val almost: List<Combo>, val almostColors: List<Combo>)
+    data class Bracket(val tag: String, val combos: List<Combo>)
+
+    private fun combo(v: JSONObject): Combo {
+        val uses = v.optJSONArray("uses") ?: JSONArray()
+        val cards = (0 until uses.length()).mapNotNull { uses.optJSONObject(it)?.optJSONObject("card") }.map {
+            ComboCard(it.optString("name"), it.optString("imageUriFrontNormal").ifBlank { null })
+        }
+        val prod = v.optJSONArray("produces") ?: JSONArray()
+        val produces = (0 until prod.length()).mapNotNull { prod.optJSONObject(it)?.optJSONObject("feature")?.optString("name") }
+        val prereq = listOf(v.optString("easyPrerequisites"), v.optString("notablePrerequisites")).filter { it.isNotBlank() }.joinToString("\n")
+        return Combo(
+            v.optString("id"), cards, produces, v.optString("description"), v.optString("manaNeeded"), prereq,
+            v.optString("bracketTag"), v.optString("identity"), v.optInt("popularity"),
+            v.optJSONObject("prices")?.optString("cardmarket")?.ifBlank { null },
+        )
+    }
+
+    private fun list(a: JSONArray?): List<Combo> = if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { combo(it) }
+
+    private fun get(url: String): String? {
+        val req = Request.Builder().url(url).header("User-Agent", "TCGScanner/2.0 (Android)").header("Accept", "application/json").build()
+        CardApi.downloadClient.newCall(req).execute().use { r -> return if (r.isSuccessful) r.body?.string() else null }
+    }
+
+    private fun post(path: String, body: JSONObject): String? {
+        val req = Request.Builder().url(BASE + path).header("User-Agent", "TCGScanner/2.0 (Android)")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        CardApi.downloadClient.newCall(req).execute().use { r -> return if (r.isSuccessful) r.body?.string() else null }
+    }
+
+    private fun deckBody(main: List<String>, commanders: List<String>) = JSONObject()
+        .put("main", JSONArray().also { a -> main.distinct().forEach { a.put(JSONObject().put("card", it).put("quantity", 1)) } })
+        .put("commanders", JSONArray().also { a -> commanders.distinct().forEach { a.put(JSONObject().put("card", it).put("quantity", 1)) } })
+
+    /** Búsqueda con la sintaxis de Commander Spellbook (nombre de carta, o p. ej. «result:infinite»). */
+    suspend fun search(query: String): List<Combo> = withContext(Dispatchers.IO) {
+        val q = query.trim().let { if (':' in it || '"' in it) it else "\"$it\"" }
+        val body = get("$BASE/variants/?q=${URLEncoder.encode(q, "UTF-8")}&limit=40&ordering=-popularity") ?: error("Sin respuesta de Commander Spellbook")
+        list(JSONObject(body).optJSONArray("results"))
+    }
+
+    suspend fun findMyCombos(main: List<String>, commanders: List<String> = emptyList()): MyCombos = withContext(Dispatchers.IO) {
+        val body = post("/find-my-combos", deckBody(main, commanders)) ?: error("Sin respuesta de Commander Spellbook")
+        val r = JSONObject(body).optJSONObject("results") ?: JSONObject()
+        MyCombos(list(r.optJSONArray("included")), list(r.optJSONArray("almostIncluded")), list(r.optJSONArray("almostIncludedByAddingColors")))
+    }
+
+    suspend fun estimateBracket(main: List<String>, commanders: List<String>): Bracket = withContext(Dispatchers.IO) {
+        val body = post("/estimate-bracket", deckBody(main, commanders)) ?: error("Sin respuesta de Commander Spellbook")
+        val o = JSONObject(body)
+        val cv = o.optJSONArray("combos") ?: JSONArray()
+        val combos = (0 until cv.length()).mapNotNull { cv.optJSONObject(it) }.map { it.optJSONObject("combo") ?: it.optJSONObject("variant") ?: it }
+            .filter { it.has("uses") }.map { combo(it) }
+        Bracket(o.optString("bracketTag"), combos)
+    }
+
+    /** Etiqueta de bracket de Commander Spellbook en español. */
+    fun bracketLabel(tag: String) = when (tag) {
+        "E" -> "Exhibición"
+        "C" -> "Básico"
+        "O" -> "Peculiar"
+        "P" -> "Potente"
+        "S" -> "Picante"
+        "R" -> "Despiadado"
+        "B" -> "Prohibido"
+        else -> tag
+    }
+
+    fun bracketColor(tag: String) = when (tag) {
+        "E", "C" -> Color(0xFF4CB963)
+        "O", "P" -> Color(0xFF4FA3E0)
+        "S" -> Color(0xFFE0B23A)
+        "R", "B" -> Color(0xFFE5533D)
+        else -> Color(0xFF888888)
+    }
+
+    private val RESULTS = mapOf(
+        "win the game" to "Ganas la partida",
+        "infinite mana" to "Maná infinito",
+        "infinite colorless mana" to "Maná incoloro infinito",
+        "infinite colored mana" to "Maná de colores infinito",
+        "infinite damage" to "Daño infinito",
+        "infinite lifegain" to "Vidas infinitas",
+        "infinite life" to "Vidas infinitas",
+        "infinite lifeloss" to "Pérdida de vidas infinita",
+        "infinite draw" to "Robo infinito",
+        "infinite card draw" to "Robo infinito",
+        "infinite mill" to "Molienda infinita",
+        "infinite tokens" to "Fichas infinitas",
+        "infinite storm count" to "Tormenta infinita",
+        "infinite etb" to "ETB infinitos",
+        "infinite ltb" to "LTB infinitos",
+        "infinite death triggers" to "Disparos de muerte infinitos",
+        "infinite sacrifice triggers" to "Disparos de sacrificio infinitos",
+        "infinite untap" to "Enderezar infinito",
+        "infinite magnitude" to "Infinito",
+        "exile your library" to "Exilias tu biblioteca",
+        "each opponent loses the game" to "Cada oponente pierde la partida",
+        "infinite combat phases" to "Combates infinitos",
+        "infinite turns" to "Turnos infinitos",
+    )
+
+    fun result(s: String): String = RESULTS[s.lowercase()] ?: s
+}
+
+// ===================================================================== Pantalla «Combos Commander»
+
+@Composable
+fun CombosScreen(vm: AppViewModel) {
+    val scope = rememberCoroutineScope()
+    var tab by remember { mutableStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<List<Spellbook.Combo>?>(null) }
+    var mine by remember { mutableStateOf<Spellbook.MyCombos?>(null) }
+    val ownedNames = remember(vm.collection.size) {
+        vm.collection.filter { it.card.game == Game.MTG }.map { it.card.oracleName.ifBlank { it.card.name }.lowercase() }.toSet()
+    }
+    fun run(block: suspend () -> Unit) {
+        loading = true; error = null
+        scope.launch {
+            try { block() } catch (e: Exception) {
+                error = "No se ha podido conectar con Commander Spellbook. Prueba más tarde."
+                AppLog.i("combos", "Error: ${e.javaClass.simpleName}: ${e.message}")
+            } finally { loading = false }
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Combos de Commander", subtitle = "Datos de Commander Spellbook", onBack = { vm.back() })
+        TabRow(selectedTabIndex = tab, containerColor = BgTop, contentColor = Accent.color) {
+            Tab(tab == 0, { tab = 0 }, text = { Text("Buscar") })
+            Tab(tab == 1, { tab = 1 }, text = { Text("Con mis cartas") })
+        }
+        if (tab == 0) {
+            SearchBox(query, { query = it }, "Carta o comandante (en inglés)", onSearch = {
+                if (query.isNotBlank()) run { found = Spellbook.search(query) }
+            })
+        } else if (mine == null && !loading) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text(
+                    "Busca entre tus ${ownedNames.size} cartas de Magic distintas qué combos puedes montar ya y a cuáles te falta una sola carta.",
+                    color = Muted,
+                )
+                Pad(10)
+                Button(onClick = {
+                    val names = vm.collection.filter { it.card.game == Game.MTG }.map { it.card.oracleName.ifBlank { it.card.name } }
+                    run { mine = Spellbook.findMyCombos(names) }
+                }, enabled = ownedNames.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Accent.color)) {
+                    Text("Buscar combos en mi colección", color = Color.Black)
+                }
+            }
+        }
+        when {
+            loading -> Column(Modifier.fillMaxWidth().padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = Accent.color); Pad(8); Text("Consultando Commander Spellbook…", color = Muted)
+            }
+            error != null -> Text(error!!, color = Down, modifier = Modifier.padding(16.dp))
+            tab == 0 -> ComboList(found ?: emptyList(), ownedNames, empty = if (found == null) "Escribe el nombre de una carta, por ejemplo «Thassa's Oracle», y pulsa buscar." else "No hay combos con esa búsqueda.")
+            else -> mine?.let { m ->
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item { SectionTitle("Puedes montarlos ya (${m.included.size})") }
+                    items(m.included) { ComboItem(it, ownedNames) }
+                    item { SectionTitle("Te falta una carta (${m.almost.size})") }
+                    items(m.almost) { ComboItem(it, ownedNames) }
+                    if (m.almostColors.isNotEmpty()) {
+                        item { SectionTitle("Te falta una carta de otros colores (${m.almostColors.size})") }
+                        items(m.almostColors) { ComboItem(it, ownedNames) }
+                    }
+                    item {
+                        TextButton(onClick = { mine = null }, modifier = Modifier.padding(start = 8.dp)) { Text("Volver a buscar") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(t: String) {
+    Text(t, fontWeight = FontWeight.Bold, color = Accent.color, modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
+}
+
+@Composable
+private fun ComboList(list: List<Spellbook.Combo>, owned: Set<String>, empty: String) {
+    if (list.isEmpty()) { Text(empty, color = Muted, modifier = Modifier.padding(16.dp)); return }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        items(list) { ComboItem(it, owned) }
+    }
+}
+
+/** Tarjeta de un combo: cartas (en gris las que no tienes), resultado, bracket; al tocar, los pasos. */
+@Composable
+fun ComboItem(c: Spellbook.Combo, owned: Set<String>) {
+    val ctx = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).clickable { open = !open },
+        colors = CardDefaults.cardColors(containerColor = Panel),
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                c.cards.forEach { k ->
+                    val have = owned.isEmpty() || k.name.lowercase() in owned
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.size(width = 74.dp, height = 122.dp)) {
+                        Box(
+                            Modifier.size(width = 72.dp, height = 100.dp).clip(RoundedCornerShape(5.dp))
+                                .then(if (!have) Modifier.border(2.dp, Down, RoundedCornerShape(5.dp)) else Modifier),
+                        ) {
+                            AsyncImage(k.image, k.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                                alpha = if (have) 1f else 0.45f)
+                        }
+                        Text(if (have) k.name else "Falta: ${k.name}", fontSize = 9.sp, maxLines = 1, color = if (have) Muted else Down)
+                    }
+                }
+            }
+            Pad(4)
+            Text(c.produces.joinToString(" · ") { Spellbook.result(it) }, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (c.bracket.isNotBlank()) Box(
+                    Modifier.clip(RoundedCornerShape(8.dp)).background(Spellbook.bracketColor(c.bracket).copy(alpha = 0.25f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) { Text(Spellbook.bracketLabel(c.bracket), fontSize = 12.sp) }
+                if (c.mana.isNotBlank()) Text("Maná: ${c.mana}", color = Muted, fontSize = 12.sp)
+                c.priceEur?.let { Text("≈ $it €", color = Muted, fontSize = 12.sp) }
+            }
+            if (open) {
+                Pad(6)
+                if (c.prereq.isNotBlank()) {
+                    Text("Requisitos", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(c.prereq, style = MaterialTheme.typography.bodySmall)
+                    Pad(4)
+                }
+                Text("Pasos (en inglés)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                c.steps.split("\n").filter { it.isNotBlank() }.forEachIndexed { i, s ->
+                    Text("${i + 1}. $s", style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c.url))) }) {
+                    Text("Abrir en Commander Spellbook")
+                }
+            } else Text("Toca para ver los pasos", color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+/** Combos y bracket estimado de un mazo (desde la pantalla del mazo). */
+@Composable
+fun DeckCombosDialog(deck: Deck, onDismiss: () -> Unit) {
+    var state by remember { mutableStateOf<Pair<Spellbook.Bracket, Spellbook.MyCombos>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(deck.id) {
+        try {
+            val commanders = deck.cards.filter { it.board == Board.COMMANDER }.map { it.card.oracleName.ifBlank { it.card.name } }
+            val main = deck.cards.filter { it.board != Board.COMMANDER && it.board != Board.SIDE }.map { it.card.oracleName.ifBlank { it.card.name } }
+            state = Spellbook.estimateBracket(main, commanders) to Spellbook.findMyCombos(main, commanders)
+        } catch (e: Exception) {
+            error = "No se ha podido conectar con Commander Spellbook. Prueba más tarde."
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Combos y nivel del mazo") },
+        text = {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                when {
+                    error != null -> Text(error!!, color = Down)
+                    state == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(22.dp), color = Accent.color); Text("  Consultando…", color = Muted)
+                    }
+                    else -> {
+                        val (b, m) = state!!
+                        Text("Bracket estimado: ${Spellbook.bracketLabel(b.tag)}", fontWeight = FontWeight.Bold,
+                            color = Spellbook.bracketColor(b.tag))
+                        Text("Estimación de Commander Spellbook según las cartas y combos del mazo.", color = Muted,
+                            style = MaterialTheme.typography.labelSmall)
+                        Pad(8)
+                        Text("Combos en el mazo (${m.included.size})", fontWeight = FontWeight.Bold)
+                        m.included.forEach { ComboItem(it, emptySet()) }
+                        if (m.almost.isNotEmpty()) {
+                            Pad(6)
+                            Text("A una carta (${m.almost.size})", fontWeight = FontWeight.Bold)
+                            val have = deck.cards.map { it.card.oracleName.ifBlank { it.card.name }.lowercase() }.toSet()
+                            m.almost.take(30).forEach { ComboItem(it, have) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}

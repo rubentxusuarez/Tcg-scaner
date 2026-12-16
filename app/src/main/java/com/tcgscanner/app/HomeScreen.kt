@@ -73,7 +73,6 @@ fun HomeScreen(vm: AppViewModel) {
                 if (vm.update != null) {
                     TextButton(onClick = { vm.updateDismissed = false }) { Text("Actualizar", color = Amber) }
                 }
-                TextButton(onClick = { vm.open(Route.Rules) }) { Text("Reglas", color = Amber) }
                 TextButton(onClick = { vm.openCardTrader() }) { Text("CardTrader", color = Amber) }
                 Box {
                     IconButton(onClick = { gear = true }) { Icon(Icons.Default.Settings, "Ajustes") }
@@ -115,6 +114,17 @@ fun HomeScreen(vm: AppViewModel) {
                 )
             }
             GameSelector(vm.game, vm::selectGame)
+            if (vm.game == Game.MTG) Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                androidx.compose.material3.OutlinedButton(onClick = { vm.open(Route.Rules) }, modifier = Modifier.weight(1f)) {
+                    Text("📖 Reglas")
+                }
+                androidx.compose.material3.OutlinedButton(onClick = { vm.open(Route.Combos) }, modifier = Modifier.weight(1f)) {
+                    Text("♾ Combos Commander")
+                }
+            }
         }
 
         // Resumen del valor de la colección
