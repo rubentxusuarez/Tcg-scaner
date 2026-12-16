@@ -1,43 +1,19 @@
 name: Copia de datos (mazos Commander y Riftbound)
-
 on:
-  schedule:
-    - cron: "17 4 * * *"   # cada día
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/mirror.yml"
-      - ".github/scripts/mirror.py"
-      - ".github/scripts/rules_es.py"
-
-permissions:
-  contents: write
-
 jobs:
-  mirror:
+  probe:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Descargar y preparar la copia
-        run: python .github/scripts/mirror.py
-      - name: Reglas completas de Magic en español
-        continue-on-error: true
+      - name: Probar API Commander Spellbook
         run: |
-          sudo apt-get install -y -qq poppler-utils >/dev/null
-          python .github/scripts/rules_es.py
-      - name: Publicar en la versión «datos»
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: datos
-          name: Datos para la app (copia diaria)
-          body: Copia diaria de MTGJSON (mazos Commander) y Riftbound para cuando sus servidores no responden desde España. No es una versión de la app.
-          prerelease: true
-          make_latest: false
-          files: |
-            mirror.json.gz
-            rules_es.json.gz
-          fail_on_unmatched_files: false
+          B=https://backend.commanderspellbook.com
+          echo "== variants"; curl -s "$B/variants/?q=card%3A%22Thassa%27s%20Oracle%22&limit=2" | python3 -m json.tool | head -c 6000
+          echo; echo "== find-my-combos"
+          curl -s -X POST "$B/find-my-combos" -H "Content-Type: application/json" \
+            -d '{"main":[{"card":"Thassa'"'"'s Oracle","quantity":1},{"card":"Demonic Consultation","quantity":1},{"card":"Tainted Pact","quantity":1}],"commanders":[]}' \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print(list(d.keys())); r=d.get('results',d); print({k:(len(v) if isinstance(v,list) else v) for k,v in r.items()}); print(json.dumps(r.get('included',[])[:1],indent=1)[:2500])"
+          echo; echo "== estimate-bracket"
+          curl -s -X POST "$B/estimate-bracket" -H "Content-Type: application/json" \
+            -d '{"main":[{"card":"Thassa'"'"'s Oracle","quantity":1},{"card":"Demonic Consultation","quantity":1}],"commanders":[{"card":"Kinnan, Bonder Prodigy","quantity":1}]}' | head -c 3000
+          echo; echo "== headers"; curl -sI "$B/variants/?limit=1" | grep -i "server\|cf-ray"
