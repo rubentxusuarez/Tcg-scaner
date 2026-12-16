@@ -8,12 +8,21 @@ jobs:
       - name: Probar API Commander Spellbook
         run: |
           B=https://backend.commanderspellbook.com
-          echo "== variants"; curl -s "$B/variants/?q=card%3A%22Thassa%27s%20Oracle%22&limit=2" | python3 -m json.tool | head -c 6000
-          echo; echo "== find-my-combos"
-          curl -s -X POST "$B/find-my-combos" -H "Content-Type: application/json" \
-            -d '{"main":[{"card":"Thassa'"'"'s Oracle","quantity":1},{"card":"Demonic Consultation","quantity":1},{"card":"Tainted Pact","quantity":1}],"commanders":[]}' \
-            | python3 -c "import json,sys; d=json.load(sys.stdin); print(list(d.keys())); r=d.get('results',d); print({k:(len(v) if isinstance(v,list) else v) for k,v in r.items()}); print(json.dumps(r.get('included',[])[:1],indent=1)[:2500])"
-          echo; echo "== estimate-bracket"
-          curl -s -X POST "$B/estimate-bracket" -H "Content-Type: application/json" \
-            -d '{"main":[{"card":"Thassa'"'"'s Oracle","quantity":1},{"card":"Demonic Consultation","quantity":1}],"commanders":[{"card":"Kinnan, Bonder Prodigy","quantity":1}]}' | head -c 3000
-          echo; echo "== headers"; curl -sI "$B/variants/?limit=1" | grep -i "server\|cf-ray"
+          curl -s "$B/schema/?format=json" -o s.json || true
+          python3 - <<'P'
+          import json,re
+          t=open('s.json').read()
+          try:
+            s=json.loads(t)
+            sc=s.get('components',{}).get('schemas',{})
+            for k,v in sc.items():
+              if 'racket' in k: print(k, json.dumps(v)[:800])
+            print([k for k in sc.keys()][:80])
+          except Exception as e:
+            print('yaml?', t[:200]); 
+            for m in re.finditer(r'BracketTag[\s\S]{0,900}', t): print(m.group(0)[:900]); break
+          P
+          echo "== variant keys"
+          curl -s "$B/variants/?q=card%3A%22Thassa%27s%20Oracle%22&limit=1" | python3 -c "import json,sys; v=json.load(sys.stdin)['results'][0]; print([k for k in v]); [print(k,'=',repr(v[k])[:400]) for k in ('description','manaNeeded','manaValueNeeded','easyPrerequisites','notablePrerequisites','bracketTag','popularity')]"
+          echo "== estimate keys"
+          curl -s -X POST "$B/estimate-bracket" -H "Content-Type: application/json" -d '{"main":[{"card":"Sol Ring","quantity":1}],"commanders":[]}' | python3 -c "import json,sys; d=json.load(sys.stdin); print({k:(v if not isinstance(v,(list,dict)) else type(v).__name__) for k,v in d.items()})"
