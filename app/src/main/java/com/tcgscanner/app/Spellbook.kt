@@ -110,9 +110,21 @@ object Spellbook {
         .put("main", JSONArray().also { a -> main.distinct().forEach { a.put(JSONObject().put("card", it).put("quantity", 1)) } })
         .put("commanders", JSONArray().also { a -> commanders.distinct().forEach { a.put(JSONObject().put("card", it).put("quantity", 1)) } })
 
+    /** Nombres de cartas que encajan con lo escrito (Scryfall; vale en español), para elegir cuál. */
+    suspend fun names(query: String): List<String> = withContext(Dispatchers.IO) {
+        val body = get("https://api.scryfall.com/cards/autocomplete?include_multilingual=true&q=" + URLEncoder.encode(query.trim(), "UTF-8"))
+            ?: return@withContext emptyList()
+        val a = JSONObject(body).optJSONArray("data") ?: return@withContext emptyList()
+        (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+    }
+
+    /** Imagen pequeña de una carta por su nombre exacto (Scryfall). */
+    fun imageOf(name: String) =
+        "https://api.scryfall.com/cards/named?format=image&version=normal&exact=" + URLEncoder.encode(name, "UTF-8")
+
     /** Búsqueda con la sintaxis de Commander Spellbook (nombre de carta, o p. ej. «result:infinite»). */
     suspend fun search(query: String): List<Combo> = withContext(Dispatchers.IO) {
-        val q = query.trim().let { if (':' in it || '"' in it) it else "\"$it\"" }
+        val q = query.trim().let { if (':' in it || '"' in it) it else "card:\"$it\"" }
         val body = get("$BASE/variants/?q=${URLEncoder.encode(q, "UTF-8")}&limit=40&ordering=-popularity") ?: error("Sin respuesta de Commander Spellbook")
         list(JSONObject(body).optJSONArray("results"))
     }
@@ -191,6 +203,8 @@ fun CombosScreen(vm: AppViewModel) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var found by remember { mutableStateOf<List<Spellbook.Combo>?>(null) }
+    var choices by remember { mutableStateOf<List<String>?>(null) }
+    var chosen by remember { mutableStateOf<String?>(null) }
     var mine by remember { mutableStateOf<Spellbook.MyCombos?>(null) }
     val ownedNames = remember(vm.collection.size) {
         vm.collection.filter { it.card.game == Game.MTG }.map { it.card.oracleName.ifBlank { it.card.name }.lowercase() }.toSet()
@@ -211,8 +225,18 @@ fun CombosScreen(vm: AppViewModel) {
             Tab(tab == 1, { tab = 1 }, text = { Text("Con mis cartas") })
         }
         if (tab == 0) {
-            SearchBox(query, { query = it }, "Carta o comandante (en inglés)", onSearch = {
-                if (query.isNotBlank()) run { found = Spellbook.search(query) }
+            SearchBox(query, { query = it }, "Carta o comandante (p. ej. Atraxa)", onSearch = {
+                if (query.isNotBlank()) run {
+                    found = null; chosen = null
+                    if (':' in query) { choices = null; found = Spellbook.search(query) }
+                    else {
+                        val n = Spellbook.names(query)
+                        val exact = n.firstOrNull { it.equals(query.trim(), true) }
+                        if (exact != null || n.size == 1) {
+                            choices = null; chosen = exact ?: n.first(); found = Spellbook.search(chosen!!)
+                        } else choices = n
+                    }
+                }
             })
         } else if (mine == null && !loading) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -234,7 +258,31 @@ fun CombosScreen(vm: AppViewModel) {
                 CircularProgressIndicator(color = Accent.color); Pad(8); Text("Consultando Commander Spellbook…", color = Muted)
             }
             error != null -> Text(error!!, color = Down, modifier = Modifier.padding(16.dp))
-            tab == 0 -> ComboList(found ?: emptyList(), ownedNames, empty = if (found == null) "Escribe el nombre de una carta, por ejemplo «Thassa's Oracle», y pulsa buscar." else "No hay combos con esa búsqueda.")
+            tab == 0 && choices != null -> {
+                val list = choices!!
+                if (list.isEmpty()) Text("No hay ninguna carta con ese nombre.", color = Muted, modifier = Modifier.padding(16.dp))
+                else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item { Text("¿Cuál de ellas?", color = Muted, modifier = Modifier.padding(start = 16.dp, top = 8.dp)) }
+                    items(list) { n ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                choices = null; chosen = n; run { found = Spellbook.search(n) }
+                            }.padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AsyncImage(Spellbook.imageOf(n), n, contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(width = 60.dp, height = 84.dp).clip(RoundedCornerShape(4.dp)))
+                            Text(n, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                }
+            }
+            tab == 0 -> {
+                Column {
+                    chosen?.let { Text("Combos con $it", fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 4.dp)) }
+                    ComboList(found ?: emptyList(), ownedNames, empty = if (found == null) "Escribe el nombre de una carta, por ejemplo «Atraxa», pulsa buscar y elige cuál." else "No hay combos con esa carta.")
+                }
+            }
             else -> mine?.let { m ->
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                     item { SectionTitle("Puedes montarlos ya (${m.included.size})") }
@@ -280,15 +328,15 @@ fun ComboItem(c: Spellbook.Combo, owned: Set<String>) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 c.cards.forEach { k ->
                     val have = owned.isEmpty() || k.name.lowercase() in owned
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.size(width = 74.dp, height = 122.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.size(width = 122.dp, height = 190.dp)) {
                         Box(
-                            Modifier.size(width = 72.dp, height = 100.dp).clip(RoundedCornerShape(5.dp))
+                            Modifier.size(width = 120.dp, height = 167.dp).clip(RoundedCornerShape(7.dp))
                                 .then(if (!have) Modifier.border(2.dp, Down, RoundedCornerShape(5.dp)) else Modifier),
                         ) {
                             AsyncImage(k.image, k.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                                 alpha = if (have) 1f else 0.45f)
                         }
-                        Text(if (have) k.name else "Falta: ${k.name}", fontSize = 9.sp, maxLines = 1, color = if (have) Muted else Down)
+                        Text(if (have) k.name else "Falta: ${k.name}", fontSize = 11.sp, maxLines = 1, color = if (have) Muted else Down)
                     }
                 }
             }
