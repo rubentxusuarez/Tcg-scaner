@@ -219,7 +219,7 @@ fun CombosScreen(vm: AppViewModel) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Combos de Commander", subtitle = "Datos de Commander Spellbook", onBack = { vm.back() })
+        TopBar("Commander", subtitle = "Combos de Commander Spellbook", onBack = { vm.back() })
         TabRow(selectedTabIndex = tab, containerColor = BgTop, contentColor = Accent.color) {
             Tab(tab == 0, { tab = 0 }, text = { Text("Buscar") })
             Tab(tab == 1, { tab = 1 }, text = { Text("Con mis cartas") })

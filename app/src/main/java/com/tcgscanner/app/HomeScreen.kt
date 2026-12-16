@@ -122,7 +122,7 @@ fun HomeScreen(vm: AppViewModel) {
                     Text("📖 Reglas")
                 }
                 androidx.compose.material3.OutlinedButton(onClick = { vm.open(Route.Combos) }, modifier = Modifier.weight(1f)) {
-                    Text("♾ Combos Commander")
+                    Text("♾ Commander")
                 }
             }
         }
