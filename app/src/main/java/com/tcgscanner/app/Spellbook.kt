@@ -280,18 +280,18 @@ fun CombosScreen(vm: AppViewModel) {
             tab == 0 -> {
                 Column {
                     chosen?.let { Text("Combos con $it", fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 4.dp)) }
-                    ComboList(found ?: emptyList(), ownedNames, empty = if (found == null) "Escribe el nombre de una carta, por ejemplo «Atraxa», pulsa buscar y elige cuál." else "No hay combos con esa carta.")
+                    ComboList(vm, found ?: emptyList(), ownedNames, empty = if (found == null) "Escribe el nombre de una carta, por ejemplo «Atraxa», pulsa buscar y elige cuál." else "No hay combos con esa carta.")
                 }
             }
             else -> mine?.let { m ->
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                     item { SectionTitle("Puedes montarlos ya (${m.included.size})") }
-                    items(m.included) { ComboItem(it, ownedNames) }
+                    items(m.included) { ComboItem(it, ownedNames, vm) }
                     item { SectionTitle("Te falta una carta (${m.almost.size})") }
-                    items(m.almost) { ComboItem(it, ownedNames) }
+                    items(m.almost) { ComboItem(it, ownedNames, vm) }
                     if (m.almostColors.isNotEmpty()) {
                         item { SectionTitle("Te falta una carta de otros colores (${m.almostColors.size})") }
-                        items(m.almostColors) { ComboItem(it, ownedNames) }
+                        items(m.almostColors) { ComboItem(it, ownedNames, vm) }
                     }
                     item {
                         TextButton(onClick = { mine = null }, modifier = Modifier.padding(start = 8.dp)) { Text("Volver a buscar") }
@@ -308,18 +308,20 @@ private fun SectionTitle(t: String) {
 }
 
 @Composable
-private fun ComboList(list: List<Spellbook.Combo>, owned: Set<String>, empty: String) {
+private fun ComboList(vm: AppViewModel, list: List<Spellbook.Combo>, owned: Set<String>, empty: String) {
     if (list.isEmpty()) { Text(empty, color = Muted, modifier = Modifier.padding(16.dp)); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        items(list) { ComboItem(it, owned) }
+        items(list) { ComboItem(it, owned, vm) }
     }
 }
 
 /** Tarjeta de un combo: cartas (en gris las que no tienes), resultado, bracket; al tocar, los pasos. */
 @Composable
-fun ComboItem(c: Spellbook.Combo, owned: Set<String>) {
+fun ComboItem(c: Spellbook.Combo, owned: Set<String>, vm: AppViewModel? = null) {
     val ctx = LocalContext.current
     var open by remember { mutableStateOf(false) }
+    var big by remember { mutableStateOf<Spellbook.ComboCard?>(null) }
+    if (vm != null) big?.let { k -> ComboCardDialog(vm, k) { big = null } }
     Card(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).clickable { open = !open },
         colors = CardDefaults.cardColors(containerColor = Panel),
@@ -331,6 +333,7 @@ fun ComboItem(c: Spellbook.Combo, owned: Set<String>) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.size(width = 122.dp, height = 190.dp)) {
                         Box(
                             Modifier.size(width = 120.dp, height = 167.dp).clip(RoundedCornerShape(7.dp))
+                                .clickable(enabled = vm != null) { big = k }
                                 .then(if (!have) Modifier.border(2.dp, Down, RoundedCornerShape(5.dp)) else Modifier),
                         ) {
                             AsyncImage(k.image, k.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
@@ -371,7 +374,7 @@ fun ComboItem(c: Spellbook.Combo, owned: Set<String>) {
 
 /** Combos y bracket estimado de un mazo (desde la pantalla del mazo). */
 @Composable
-fun DeckCombosDialog(deck: Deck, onDismiss: () -> Unit) {
+fun DeckCombosDialog(vm: AppViewModel, deck: Deck, onDismiss: () -> Unit) {
     var state by remember { mutableStateOf<Pair<Spellbook.Bracket, Spellbook.MyCombos>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(deck.id) {
@@ -401,17 +404,82 @@ fun DeckCombosDialog(deck: Deck, onDismiss: () -> Unit) {
                             style = MaterialTheme.typography.labelSmall)
                         Pad(8)
                         Text("Combos en el mazo (${m.included.size})", fontWeight = FontWeight.Bold)
-                        m.included.forEach { ComboItem(it, emptySet()) }
+                        m.included.forEach { ComboItem(it, emptySet(), vm) }
                         if (m.almost.isNotEmpty()) {
                             Pad(6)
                             Text("A una carta (${m.almost.size})", fontWeight = FontWeight.Bold)
                             val have = deck.cards.map { it.card.oracleName.ifBlank { it.card.name }.lowercase() }.toSet()
-                            m.almost.take(30).forEach { ComboItem(it, have) }
+                            m.almost.take(30).forEach { ComboItem(it, have, vm) }
                         }
                     }
                 }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+
+/** Carta de un combo en grande: imagen, qué hace y añadirla a una lista (para conseguirla). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun ComboCardDialog(vm: AppViewModel, k: Spellbook.ComboCard, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val card = remember(k.name) { runCatching { MtgLocal.byName(k.name) }.getOrNull() }
+    val lists = vm.listsFor(Game.MTG)
+    var target by remember { mutableStateOf(lists.firstOrNull()?.id ?: "__new") }
+    var newName by remember { mutableStateOf("Me faltan (Commander)") }
+    var qty by remember { mutableStateOf(1) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(k.name) },
+        text = {
+            Column(Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())) {
+                AsyncImage(
+                    card?.imageUrl ?: k.image, k.name, contentScale = ContentScale.FillWidth,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
+                )
+                Pad(8)
+                if (card != null) {
+                    if (card.typeLine.isNotBlank()) Text(card.typeLine, fontWeight = FontWeight.Bold)
+                    if (card.text.isNotBlank()) Text(card.text, style = MaterialTheme.typography.bodyMedium)
+                    card.price?.let { Text("Precio: " + formatPrice(it, card.currency), color = Muted) }
+                } else Text("Texto no disponible: descarga la base de Magic en ⚙ › Base de cartas.", color = Muted,
+                    style = MaterialTheme.typography.bodySmall)
+                Pad(12)
+                Text("Añadir a una lista", fontWeight = FontWeight.Bold, color = Accent.color)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    lists.forEach { b ->
+                        androidx.compose.material3.FilterChip(target == b.id, { target = b.id }, { Text(b.name) })
+                    }
+                    androidx.compose.material3.FilterChip(target == "__new", { target = "__new" }, { Text("+ Nueva lista") })
+                }
+                if (target == "__new") androidx.compose.material3.OutlinedTextField(
+                    newName, { newName = it }, label = { Text("Nombre de la lista") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Cantidad", Modifier.weight(1f))
+                    TextButton(onClick = { if (qty > 1) qty-- }) { Text("−") }
+                    Text("$qty", fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { qty++ }) { Text("+") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = card != null, onClick = {
+                val c = card ?: return@TextButton
+                val id = if (target == "__new") vm.addBinder(newName.ifBlank { "Me faltan" }, isList = true, inGame = Game.MTG).id else target
+                vm.add(c, foil = false, qty = qty, binderId = id)
+                android.widget.Toast.makeText(ctx, "Añadida a «${vm.binderName(id)}»", android.widget.Toast.LENGTH_SHORT).show()
+                onDismiss()
+            }) { Text("Añadir a la lista") }
+        },
+        dismissButton = {
+            Row {
+                if (card != null) TextButton(onClick = { onDismiss(); vm.open(Route.CardDetail(card)) }) { Text("Ficha") }
+                TextButton(onClick = onDismiss) { Text("Cerrar") }
+            }
+        },
     )
 }

@@ -190,7 +190,7 @@ fun DeckScreen(vm: AppViewModel, deckId: String) {
         return
     }
 
-    if (combos) DeckCombosDialog(deck) { combos = false }
+    if (combos) DeckCombosDialog(vm, deck) { combos = false }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 90.dp)) {
             item {
