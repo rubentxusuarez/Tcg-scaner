@@ -1,5 +1,7 @@
 package com.tcgscanner.app
 
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.drawscope.scale
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -441,6 +443,8 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
                 contentAlignment = Alignment.CenterEnd,
             ) { Text("+", fontSize = 40.sp, color = Ink, modifier = Modifier.padding(end = 18.dp)) }
         }
+        // Adorno del juego en la esquina (solo decorativo, no se puede tocar)
+        DecoIcon(p.key, i, sq.perRound, Modifier.align(Alignment.TopStart).padding(10.dp).size(28.dp))
         // Eliminado (vida 0, 10 de veneno o 21 de comandante): el cuadrado se apaga, pero se puede seguir corrigiendo
         if (dead) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
         // Nombre (tocar para personalizar)
@@ -801,4 +805,123 @@ private fun LifeSettingsDialog(onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Listo") } },
     )
+}
+
+
+// ------------------------------------------------------------------ Adornos de las esquinas
+// Dibujos propios y sencillos (no son símbolos oficiales de los juegos)
+
+@Composable
+private fun DecoIcon(preset: String, i: Int, perRound: Boolean, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier.alpha(0.55f)) {
+        val w = size.width
+        val c = androidx.compose.ui.geometry.Offset(w / 2, w / 2)
+        fun disc(col: Color) = drawCircle(col, w / 2, c)
+        val ink = Color(0xFF1B1B1B)
+        when (preset) {
+            "commander", "magic" -> when (i % 5) {
+                0 -> { disc(Color(0xFFF8F1D6)); drawSun(c, w, ink) }            // blanco: sol
+                1 -> { disc(Color(0xFF9BCDEB)); drawDrop(c, w, ink) }           // azul: gota
+                2 -> { disc(Color(0xFFBDB3AE)); drawMoon(c, w, ink) }           // negro: luna
+                3 -> { disc(Color(0xFFF0A07E)); drawFlame(c, w, ink) }          // rojo: llama
+                else -> { disc(Color(0xFF9FCB98)); drawLeaf(c, w, ink) }        // verde: hoja
+            }
+            "naruto" -> if (perRound) { disc(Color(0xFF8EC9F2)); drawDrop(c, w, Color(0xFF0D47A1)) }  // chakra
+                else drawSpiral(c, w, ink)                                                           // remolino
+            "lorcana" -> drawHexDrop(c, w, ink)
+            "riftbound" -> drawRune(c, w, ink)
+            else -> drawStar(c, w, ink)
+        }
+    }
+}
+
+private typealias DS = androidx.compose.ui.graphics.drawscope.DrawScope
+private typealias Off = androidx.compose.ui.geometry.Offset
+private fun stroke(w: Float) = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.08f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+
+private fun DS.drawSun(c: Off, w: Float, col: Color) {
+    drawCircle(col, w * 0.14f, c)
+    for (k in 0 until 8) {
+        val a = Math.toRadians(k * 45.0)
+        val dx = Math.cos(a).toFloat(); val dy = Math.sin(a).toFloat()
+        drawLine(col, Off(c.x + dx * w * 0.22f, c.y + dy * w * 0.22f), Off(c.x + dx * w * 0.34f, c.y + dy * w * 0.34f), w * 0.07f,
+            androidx.compose.ui.graphics.StrokeCap.Round)
+    }
+}
+private fun DS.drawDrop(c: Off, w: Float, col: Color) {
+    val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(c.x, c.y - w * 0.32f)
+        cubicTo(c.x + w * 0.05f, c.y - w * 0.12f, c.x + w * 0.24f, c.y, c.x + w * 0.22f, c.y + w * 0.12f)
+        cubicTo(c.x + w * 0.2f, c.y + w * 0.36f, c.x - w * 0.2f, c.y + w * 0.36f, c.x - w * 0.22f, c.y + w * 0.12f)
+        cubicTo(c.x - w * 0.24f, c.y, c.x - w * 0.05f, c.y - w * 0.12f, c.x, c.y - w * 0.32f)
+        close()
+    }
+    drawPath(path, col)
+}
+private fun DS.drawMoon(c: Off, w: Float, col: Color) {
+    val outer = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, w * 0.27f)) }
+    val inner = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(Off(c.x + w * 0.12f, c.y - w * 0.08f), w * 0.23f)) }
+    drawPath(androidx.compose.ui.graphics.Path.combine(androidx.compose.ui.graphics.PathOperation.Difference, outer, inner), col)
+}
+private fun DS.drawFlame(c: Off, w: Float, col: Color) {
+    val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(c.x, c.y + w * 0.32f)
+        cubicTo(c.x - w * 0.3f, c.y + w * 0.3f, c.x - w * 0.24f, c.y - w * 0.05f, c.x - w * 0.06f, c.y - w * 0.34f)
+        cubicTo(c.x - w * 0.02f, c.y - w * 0.12f, c.x + w * 0.1f, c.y - w * 0.14f, c.x + w * 0.1f, c.y - w * 0.24f)
+        cubicTo(c.x + w * 0.3f, c.y - w * 0.04f, c.x + w * 0.28f, c.y + w * 0.3f, c.x, c.y + w * 0.32f)
+        close()
+    }
+    drawPath(path, col)
+}
+private fun DS.drawLeaf(c: Off, w: Float, col: Color) {
+    val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(c.x - w * 0.26f, c.y + w * 0.26f)
+        cubicTo(c.x - w * 0.3f, c.y - w * 0.2f, c.x + w * 0.1f, c.y - w * 0.3f, c.x + w * 0.28f, c.y - w * 0.28f)
+        cubicTo(c.x + w * 0.3f, c.y - w * 0.1f, c.x + w * 0.2f, c.y + w * 0.3f, c.x - w * 0.26f, c.y + w * 0.26f)
+        close()
+    }
+    drawPath(path, col)
+    drawLine(Color.White.copy(alpha = 0.7f), Off(c.x - w * 0.2f, c.y + w * 0.2f), Off(c.x + w * 0.18f, c.y - w * 0.18f), w * 0.04f)
+}
+private fun DS.drawSpiral(c: Off, w: Float, col: Color) {
+    val path = androidx.compose.ui.graphics.Path()
+    var first = true
+    var t = 0.0
+    while (t < 3.2 * Math.PI * 2 / 2) {
+        val r = w * 0.04f + w * 0.07f * t.toFloat() / 2f
+        val x = c.x + r * Math.cos(t).toFloat(); val y = c.y + r * Math.sin(t).toFloat()
+        if (first) { path.moveTo(x, y); first = false } else path.lineTo(x, y)
+        t += 0.15
+    }
+    drawPath(path, col, style = stroke(w))
+    drawCircle(col, w * 0.45f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.05f))
+}
+private fun DS.drawHexDrop(c: Off, w: Float, col: Color) {
+    val path = androidx.compose.ui.graphics.Path()
+    for (k in 0 until 6) {
+        val a = Math.toRadians(k * 60.0 - 90)
+        val x = c.x + w * 0.42f * Math.cos(a).toFloat(); val y = c.y + w * 0.42f * Math.sin(a).toFloat()
+        if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    drawPath(path, col, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.07f))
+    scale(0.7f, c) { drawDrop(c, w, col) }
+}
+private fun DS.drawRune(c: Off, w: Float, col: Color) {
+    val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(c.x, c.y - w * 0.44f); lineTo(c.x + w * 0.3f, c.y); lineTo(c.x, c.y + w * 0.44f); lineTo(c.x - w * 0.3f, c.y); close()
+    }
+    drawPath(path, col, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.07f))
+    drawLine(col, Off(c.x, c.y - w * 0.22f), Off(c.x, c.y + w * 0.22f), w * 0.07f)
+    drawLine(col, Off(c.x - w * 0.12f, c.y), Off(c.x + w * 0.12f, c.y), w * 0.07f)
+}
+private fun DS.drawStar(c: Off, w: Float, col: Color) {
+    val path = androidx.compose.ui.graphics.Path()
+    for (k in 0 until 10) {
+        val r = if (k % 2 == 0) w * 0.44f else w * 0.18f
+        val a = Math.toRadians(k * 36.0 - 90)
+        val x = c.x + r * Math.cos(a).toFloat(); val y = c.y + r * Math.sin(a).toFloat()
+        if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close(); drawPath(path, col)
 }
