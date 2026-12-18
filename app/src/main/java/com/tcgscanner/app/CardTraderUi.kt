@@ -1123,7 +1123,12 @@ private fun UpRow(vm: AppViewModel, it: UpItem, enabled: Boolean) {
             )
             when (it.state) {
                 "loading" -> Text("Buscando…", color = Muted, style = MaterialTheme.typography.bodySmall)
-                "notfound" -> Text("No encontrada en CardTrader (no se sube)", color = Down, style = MaterialTheme.typography.bodySmall)
+                "notfound" -> {
+                    Text("No encontrada sola en CardTrader", color = Down, style = MaterialTheme.typography.bodySmall)
+                    var pick by remember { mutableStateOf(false) }
+                    TextButton(enabled = enabled, onClick = { pick = true }, contentPadding = PaddingValues(0.dp)) { Text("Elegir la versión a mano…") }
+                    if (pick) CtPickDialog(vm, it) { pick = false }
+                }
                 "error" -> Text(it.message, color = Down, style = MaterialTheme.typography.bodySmall)
                 "uploaded" -> Text("✓ Subida" + if (it.message.isNotBlank()) " (con avisos)" else "", color = Up, style = MaterialTheme.typography.bodySmall)
                 else -> {
@@ -1182,4 +1187,59 @@ private fun RuleEditor(r: RuleDraft, onDelete: () -> Unit) {
         Pad(2)
         ChipRow(listOf("both" to "Sube y baja", "down" to "Solo bajar", "up" to "Solo subir"), r.mode, compact = true) { r.mode = it }
     }
+}
+
+
+/** Lista las versiones de CardTrader con el mismo nombre para elegir la buena a mano. */
+@Composable
+private fun CtPickDialog(vm: AppViewModel, row: UpItem, onDismiss: () -> Unit) {
+    val e = row.entry
+    val scope = rememberCoroutineScope()
+    var list by remember { mutableStateOf<List<CardTrader.Bp>?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        list = try { CardTrader.alternatives(vm.ctToken, e.card) } catch (ex: Exception) { err = ex.message; emptyList() }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("¿Cuál es en CardTrader?") },
+        text = {
+            Column {
+                Text("Tu carta: ${e.card.setCode.uppercase()} · ${e.card.number}" + if (e.foil) " · Foil" else "",
+                    color = Muted, style = MaterialTheme.typography.labelSmall)
+                when {
+                    list == null -> Text("Buscando versiones…", color = Muted)
+                    list!!.isEmpty() -> Text(err ?: "CardTrader no tiene ninguna carta con ese nombre en ediciones parecidas.", color = Down)
+                }
+                LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    items(list ?: emptyList(), key = { it.id }) { bp ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                onDismiss()
+                                row.bp = bp; row.state = "loading"
+                                scope.launch {
+                                    try {
+                                        row.offers = CardTrader.offers(vm.ctToken, bp.id, e.foil)
+                                        vm.ctSuggest(row.offers, e.language, e.condition)?.let { c -> row.priceText = centsText(c) }
+                                        row.state = "ready"; row.include = true
+                                    } catch (ex: Exception) { row.state = "error"; row.message = ex.message ?: "Error" }
+                                }
+                            }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AsyncImage(bp.imageUrl.ifBlank { null }, bp.name, contentScale = ContentScale.Crop,
+                                modifier = Modifier.width(56.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(5.dp)).background(Panel2))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(bp.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOf(bp.expCode.uppercase(), bp.number.ifBlank { "sin número" }).filter { it.isNotBlank() }.joinToString(" · "),
+                                    color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
 }

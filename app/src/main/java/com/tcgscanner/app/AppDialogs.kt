@@ -475,6 +475,7 @@ private val HELP: List<Pair<String, String>> = listOf(
     "CardTrader" to
         "⚙ → «CardTrader: conexión y ajustes»: pega tu token (cada persona usa el suyo; solo se guarda en este móvil) y pulsa «Probar conexión».\n\n" +
         "Subir cartas: desde el lote («CardTrader») o desde el ⋮ de una colección o lista («Subir a CardTrader»). Se buscan en CardTrader por su id de Cardmarket y se muestran las ofertas más baratas. Marca las que quieras (hay un botón «Marcar todo / Desmarcar todo»), elige el precio tocando una posición o escribiéndolo, y pulsa «Subir». Las cartas subidas se quitan del lote o de la colección o lista de donde salieron, salvo que tenga candado.\n" +
+        "Si una carta sale como «No encontrada sola en CardTrader» (pasa con reimpresiones nuevas o versiones con varios números), toca «Elegir la versión a mano…»: aparecen las versiones de CardTrader con ese nombre, con imagen, edición y número; al elegir una se cargan sus precios y ya se puede subir.\n" +
         "Historial: ⚙ → «Historial de subidas a CardTrader» guarda día y hora, carta, edición, cantidad y precio de cada subida; se puede compartir como CSV.\n\n" +
         "Botón «CardTrader» de Inicio: tu stock por juego y edición. Mantén pulsada o toca una carta para cambiar precio y cantidad o borrarla.\n" +
         "Autoprecio: eliges posición (1.ª–4.ª), si comparas solo con CardTrader Zero, el idioma y reglas por tramos de precio. «Revisar» te enseña cada cambio (precio viejo → nuevo) antes de aplicarlo; los cambios muy grandes ⚠ vienen sin marcar.",

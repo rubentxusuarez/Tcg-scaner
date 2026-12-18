@@ -53,6 +53,7 @@ object CardTrader {
     data class Bp(
         val id: Long, val name: String, val expansionId: Long, val scryfallId: String,
         val cmIds: Set<Long>, val props: List<Prop>, val imageUrl: String = "",
+        val number: String = "", val expCode: String = "",
     )
 
     private data class Exp(val id: Long, val gameId: Long, val code: String, val name: String)
@@ -247,6 +248,27 @@ object CardTrader {
         else -> emptyList()
     }
 
+    private val expCodeOf = HashMap<Long, String>()
+    private fun sameNumber(a: String, b: String) =
+        a.isNotBlank() && b.isNotBlank() && a.trimStart('0').equals(b.trimStart('0'), true)
+
+    /** Versiones con el mismo nombre en CardTrader, para elegir a mano cuando no se encuentra sola. */
+    suspend fun alternatives(token: String, card: Card): List<Bp> = io {
+        val gid = gameIds(token)[card.game] ?: return@io emptyList()
+        val all = expansions(token).filter { it.gameId == gid }
+        all.forEach { expCodeOf[it.id] = it.code }
+        val n = norm(card.oracleName.ifBlank { card.name })
+        val core = card.setCode.lowercase().removePrefix("p").removePrefix("t")
+        val hint = norm(card.setName.substringBefore(" ")).take(8)
+        val exps = all.filter {
+            it.code.equals(card.setCode, true) || (core.length >= 2 && it.code.equals(core, true)) ||
+                (card.setName.isNotBlank() && norm(it.name) == norm(card.setName)) ||
+                (hint.length >= 3 && norm(it.name).contains(hint))
+        }.take(12)
+        exps.flatMap { e -> blueprints(token, e.id).filter { norm(it.name) == n } }
+            .sortedWith(compareBy({ !it.expCode.equals(card.setCode, true) }, { !sameNumber(it.number, card.number) }))
+    }
+
     private fun blueprints(token: String, expansionId: Long): List<Bp> {
         bpCache[expansionId]?.let { return it }
         val arr = call(token, "GET", "/blueprints/export?expansion_id=$expansionId") as? JSONArray ?: JSONArray()
@@ -259,6 +281,8 @@ object CardTrader {
                 scryfallId = o.optString("scryfall_id").takeIf { it != "null" }.orEmpty(),
                 cmIds = ids, props = parseProps(o.opt("editable_properties")),
                 imageUrl = imageOf(o.opt("image_url")).ifBlank { imageOf(o.opt("image")) },
+                number = o.optJSONObject("fixed_properties")?.optString("collector_number")?.takeIf { it != "null" }.orEmpty(),
+                expCode = expCodeOf[expansionId].orEmpty(),
             )
         }
         bpCache[expansionId] = list
@@ -272,6 +296,7 @@ object CardTrader {
             return@io null
         }
         val all = expansions(token).filter { it.gameId == gid }
+        all.forEach { expCodeOf[it.id] = it.code }
         if (all.isEmpty()) AppLog.i("cardtrader", "Sin ediciones para el juego $gid (de ${expansions(token).size} en total)")
         var candidates: List<Exp> = emptyList()
         if (card.game == Game.MTG) candidates = all.filter { it.code.equals(card.setCode, true) }
@@ -290,6 +315,8 @@ object CardTrader {
         if (candidates.isNotEmpty()) {
             val same = candidates.flatMap { blueprints(token, it.id) }.filter { norm(it.name) == n }
             if (same.size == 1) return@io same.first()
+            // Varias con el mismo nombre: se elige por número de coleccionista
+            same.firstOrNull { sameNumber(it.number, card.number) }?.let { return@io it }
         }
         // Promos y ediciones especiales (PECL, PMH3...): CardTrader suele tenerlas dentro de la edición normal
         if (card.game == Game.MTG) {
