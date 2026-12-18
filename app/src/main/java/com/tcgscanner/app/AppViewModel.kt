@@ -287,23 +287,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Opciones fijadas en la pantalla del escáner para las siguientes cartas (se conservan hasta cambiarlas). */
     val scanLang = androidx.compose.runtime.mutableStateMapOf<Game, String>()          // sin valor = automático
     val scanSet = androidx.compose.runtime.mutableStateMapOf<Game, Pair<String, String>>() // código y nombre
+    val scanSetIcon = androidx.compose.runtime.mutableStateMapOf<Game, String>()           // símbolo de la edición
     var scanFoil by mutableStateOf(prefs.getBoolean("scan_foil", false))
     init {
         for (g in Game.entries) {
             prefs.getString("scan_lang_" + g.name, null)?.let { scanLang[g] = it }
             val code = prefs.getString("scan_set_" + g.name, null)
             if (code != null) scanSet[g] = code to (prefs.getString("scan_setname_" + g.name, null) ?: code)
+            prefs.getString("scan_seticon_" + g.name, null)?.let { scanSetIcon[g] = it }
         }
     }
     fun setScanLang(g: Game, lang: String?) {
         if (lang == null) scanLang.remove(g) else scanLang[g] = lang
         prefs.edit().apply { if (lang == null) remove("scan_lang_" + g.name) else putString("scan_lang_" + g.name, lang) }.apply()
     }
-    fun setScanSet(g: Game, code: String?, name: String?) {
+    fun setScanSet(g: Game, code: String?, name: String?, icon: String? = null) {
         if (code == null) scanSet.remove(g) else scanSet[g] = code to (name ?: code)
+        if (icon == null) scanSetIcon.remove(g) else scanSetIcon[g] = icon
         prefs.edit().apply {
             if (code == null) { remove("scan_set_" + g.name); remove("scan_setname_" + g.name) }
             else { putString("scan_set_" + g.name, code); putString("scan_setname_" + g.name, name ?: code) }
+            if (icon == null) remove("scan_seticon_" + g.name) else putString("scan_seticon_" + g.name, icon)
         }.apply()
     }
     fun changeScanFoil(v: Boolean) { scanFoil = v; prefs.edit().putBoolean("scan_foil", v).apply() }

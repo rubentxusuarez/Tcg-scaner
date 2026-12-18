@@ -955,9 +955,18 @@ private fun ScanPresets(vm: AppViewModel, modifier: Modifier) {
                 style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 8.dp), maxLines = 1)
         }
         Pill(Modifier.weight(1f, fill = false).clickable { setPicker = true }) {
-            Text("📦 " + (vm.scanSet[g]?.second ?: "Edición auto") + " ▾", color = Color.White,
-                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 8.dp),
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            val set = vm.scanSet[g]
+            val icon = vm.scanSetIcon[g]
+            if (set != null && icon != null) {
+                coil.compose.AsyncImage(icon, null, modifier = Modifier.size(18.dp),
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White))
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(
+                if (set == null) "📦 Edición auto ▾" else "${set.first.uppercase()} · ${set.second} ▾",
+                color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 8.dp),
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
         }
     }
     if (setPicker) ScanSetPicker(vm, g) { setPicker = false }
@@ -985,13 +994,26 @@ private fun ScanSetPicker(vm: AppViewModel, g: Game, onDismiss: () -> Unit) {
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(list.size) { i ->
                         val s = list[i]
+                        val chosen = vm.scanSet[g]?.first.equals(s.code, true)
                         Row(
-                            Modifier.fillMaxWidth().clickable { vm.setScanSet(g, s.code, s.name); onDismiss() }.padding(vertical = 8.dp),
+                            Modifier.fillMaxWidth().clickable { vm.setScanSet(g, s.code, s.name, s.iconUrl); onDismiss() }
+                                .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(s.name, Modifier.weight(1f))
-                            Text(s.code.uppercase() + (if (s.released.length >= 4) " · " + s.released.take(4) else ""),
-                                color = Muted, style = MaterialTheme.typography.labelSmall)
+                            // Símbolo de la edición
+                            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                                if (s.iconUrl != null) coil.compose.AsyncImage(s.iconUrl, null, modifier = Modifier.size(28.dp),
+                                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onSurface))
+                            }
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text(s.name, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (chosen) Accent.color else Color.Unspecified)
+                                if (s.released.length >= 4) Text(s.released.take(4) + (if (s.cardCount > 0) " · ${s.cardCount} cartas" else ""),
+                                    color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                            // Código de 3 letras (el que viene abajo a la izquierda de la carta)
+                            Text(s.code.uppercase(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(start = 8.dp))
                         }
                     }
                 }
