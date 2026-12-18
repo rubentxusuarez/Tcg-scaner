@@ -797,6 +797,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         decks.add(0, d); save(); return d
     }
 
+    /** Crea un mazo ya con sus cartas (un solo guardado, p. ej. al importar un precon). */
+    fun addDeckWithCards(name: String, game: Game, format: String, cards: List<DeckCard>): Deck {
+        val merged = cards.groupBy { it.id }.map { (_, g) -> g.first().copy(quantity = g.sumOf { it.quantity }) }
+        val d = Deck(UUID.randomUUID().toString(), name.ifBlank { "Mazo nuevo" }, game, format, merged)
+        decks.add(0, d); save(); return d
+    }
+
     fun deck(id: String) = decks.firstOrNull { it.id == id }
 
     private fun updateDeck(id: String, f: (Deck) -> Deck) {

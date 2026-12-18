@@ -31,6 +31,7 @@ if body:
         {k: d.get(k) for k in ("fileName", "name", "code", "releaseDate", "type")} for d in decks
     ]})
     print(f"Mazos Commander: {len(decks)}")
+    index = []   # para buscar en la app por comandante y colores
     for n, d in enumerate(decks, 1):
         url = f"https://mtgjson.com/api/v5/decks/{d['fileName']}.json"
         b = get(url)
@@ -43,9 +44,13 @@ if body:
                 {k: c.get(k) for k in ("name", "setCode", "number", "count", "isFoil")} for c in data.get(section, [])
             ]
         out[url] = json.dumps({"data": slim})
+        cmd = data.get("commander", [])
+        colors = sorted({c for k in cmd for c in (k.get("colorIdentity") or [])}, key="WUBRG".index)
+        index.append({"f": d["fileName"], "cmd": [k.get("name") for k in cmd], "col": "".join(colors)})
         if n % 25 == 0:
             print(f"  {n}/{len(decks)} mazos")
         time.sleep(0.2)
+    out["tcglens:precon-index"] = json.dumps(index)
 else:
     print("MTGJSON no responde", file=sys.stderr)
 

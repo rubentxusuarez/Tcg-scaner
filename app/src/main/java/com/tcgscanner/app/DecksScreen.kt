@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -116,7 +118,7 @@ fun DecksScreen(vm: AppViewModel) {
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         ) { Icon(Icons.Default.Add, "Nuevo mazo") }
     }
-    if (create) NewDeckDialog(vm.game, onDismiss = { create = false }) { name, game, format ->
+    if (create) NewDeckDialog(vm, vm.game, onDismiss = { create = false }) { name, game, format ->
         val d = vm.addDeck(name, game, format)
         create = false
         vm.open(Route.DeckView(d.id))
@@ -124,15 +126,24 @@ fun DecksScreen(vm: AppViewModel) {
 }
 
 @Composable
-private fun NewDeckDialog(initialGame: Game, onDismiss: () -> Unit, onCreate: (String, Game, String) -> Unit) {
+private fun NewDeckDialog(vm: AppViewModel, initialGame: Game, onDismiss: () -> Unit, onCreate: (String, Game, String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var game by remember { mutableStateOf(initialGame) }
     var format by remember { mutableStateOf(formatsFor(initialGame).first()) }
+    var precon by remember { mutableStateOf(false) }
+    if (precon) { PreconPickerDialog(vm, onBack = { precon = false }, onDone = onDismiss); return }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Nuevo mazo") },
         text = {
             Column {
+                if (game == Game.MTG) {
+                    androidx.compose.material3.OutlinedButton(onClick = { precon = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Importar mazo preconstruido (Commander)…")
+                    }
+                    Text("o crea uno vacío:", color = Muted, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+                }
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Nombre") })
                 Pad(8)
                 Text("Juego", color = Muted, style = MaterialTheme.typography.bodySmall)
@@ -369,5 +380,107 @@ private fun AddToDeckDialog(vm: AppViewModel, deck: Deck, onDismiss: () -> Unit)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Hecho") } },
+    )
+}
+
+
+/** Elegir un mazo precon de Commander (buscador por nombre/comandante y por colores) y crearlo como mazo. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun PreconPickerDialog(vm: AppViewModel, onBack: () -> Unit, onDone: () -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var decks by remember { mutableStateOf<List<PreconDecks.DeckInfo>?>(null) }
+    var meta by remember { mutableStateOf<Map<String, PreconDecks.Meta>>(emptyMap()) }
+    var query by remember { mutableStateOf("") }
+    var colors by remember { mutableStateOf(setOf<Char>()) }
+    var exact by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        decks = runCatching { PreconDecks.list() }.getOrDefault(emptyList())
+            .filter { it.type.contains("Commander", true) }.sortedByDescending { it.date }
+        meta = PreconDecks.meta()
+    }
+    fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+    val shown = (decks ?: emptyList()).filter { d ->
+        val m = meta[d.fileName]
+        val q = norm(query.trim())
+        val textOk = q.isEmpty() || norm(d.name).contains(q) || norm(d.code).contains(q) ||
+            (m?.commanders?.any { norm(it).contains(q) } == true)
+        val colOk = colors.isEmpty() || (m != null && (if (exact) m.colors.toSet() == colors else m.colors.toSet().containsAll(colors)))
+        textOk && colOk
+    }
+    fun importDeck(d: PreconDecks.DeckInfo) {
+        scope.launch {
+            working = "Cargando ${d.name}…"
+            val refs = PreconDecks.refs(d)
+            if (refs.isEmpty()) { working = null; vm.message = "No se pudo leer ese mazo (sin conexión)"; return@launch }
+            val cards = mutableListOf<DeckCard>()
+            val missing = mutableListOf<String>()
+            refs.forEachIndexed { i, r ->
+                working = "Buscando cartas… ${i + 1}/${refs.size}"
+                val c = PreconDecks.resolve(r)
+                if (c == null) missing += r.name else cards += DeckCard(c, r.count, if (r.commander) Board.COMMANDER else Board.MAIN)
+            }
+            val deck = vm.addDeckWithCards(d.name, Game.MTG, "Commander", cards)
+            working = null
+            vm.message = "Mazo «${d.name}» creado: ${cards.sumOf { it.quantity }} cartas" +
+                (if (missing.isNotEmpty()) " · no encontradas: " + missing.joinToString(", ") else "")
+            onDone()
+            vm.open(Route.DeckView(deck.id))
+        }
+    }
+    val manaColors = listOf('W' to Color(0xFFF2E6B8), 'U' to Color(0xFF4FA3E0), 'B' to Color(0xFF6E6470), 'R' to Color(0xFFE5533D), 'G' to Color(0xFF4CB963))
+    AlertDialog(
+        onDismissRequest = { if (working == null) onBack() },
+        title = { Text("Mazo preconstruido") },
+        text = {
+            Column {
+                if (working != null) { Text(working!!, color = Amber); return@Column }
+                OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Nombre, edición o comandante") },
+                    modifier = Modifier.fillMaxWidth())
+                Pad(6)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    manaColors.forEach { (c, col) ->
+                        val sel = c in colors
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape).background(col.copy(alpha = if (sel) 1f else 0.3f))
+                                .border(if (sel) 2.dp else 0.dp, Color.White, androidx.compose.foundation.shape.CircleShape)
+                                .clickable { colors = if (sel) colors - c else colors + c },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(c.toString(), color = Color.Black, fontWeight = FontWeight.Bold) }
+                    }
+                    FilterChip(exact, { exact = !exact }, { Text("Exactos") })
+                }
+                if (colors.isNotEmpty() && meta.isEmpty()) Text("Los colores aún no están disponibles (sin conexión con la copia de GitHub).",
+                    color = Down, style = MaterialTheme.typography.labelSmall)
+                Pad(4)
+                when {
+                    decks == null -> Text("Cargando la lista de mazos…", color = Muted)
+                    decks!!.isEmpty() -> Text("No hay lista de mazos. Descárgala en ⚙ › Base de cartas.", color = Muted)
+                    else -> {
+                        Text("${shown.size} mazos", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                            items(shown) { d ->
+                                val m = meta[d.fileName]
+                                Column(Modifier.fillMaxWidth().clickable { importDeck(d) }.padding(vertical = 8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(d.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                        m?.colors?.forEach { c ->
+                                            val col = manaColors.firstOrNull { it.first == c }?.second ?: Color.Gray
+                                            androidx.compose.foundation.layout.Box(Modifier.padding(start = 2.dp).size(12.dp)
+                                                .clip(androidx.compose.foundation.shape.CircleShape).background(col))
+                                        }
+                                    }
+                                    Text(listOfNotNull(d.code.uppercase().ifBlank { null }, d.date.take(4).ifBlank { null },
+                                        m?.commanders?.joinToString(" + ")).joinToString(" · "),
+                                        color = Muted, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = working == null, onClick = onBack) { Text("Atrás") } },
     )
 }

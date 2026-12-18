@@ -31,7 +31,21 @@ import org.json.JSONObject
 /** Mazos preconstruidos (Commander...) desde MTGJSON: se eligen por nombre y se añaden enteros. */
 object PreconDecks {
     class DeckInfo(val fileName: String, val name: String, val code: String, val date: String, val type: String)
-    class Ref(val name: String, val set: String, val number: String, val count: Int, val foil: Boolean)
+    class Ref(val name: String, val set: String, val number: String, val count: Int, val foil: Boolean, val commander: Boolean = false)
+
+    /** Comandantes y colores de cada mazo (de la copia diaria en GitHub), para el buscador. */
+    class Meta(val commanders: List<String>, val colors: String)
+    @Volatile private var meta: Map<String, Meta>? = null
+
+    suspend fun meta(): Map<String, Meta> = withContext(Dispatchers.IO) {
+        meta ?: runCatching {
+            val a = org.json.JSONArray(Mirror.get("tcglens:precon-index") ?: return@runCatching emptyMap<String, Meta>())
+            (0 until a.length()).map { a.getJSONObject(it) }.associate { o ->
+                val c = o.optJSONArray("cmd")
+                o.optString("f") to Meta((0 until (c?.length() ?: 0)).map { c!!.optString(it) }, o.optString("col"))
+            }
+        }.getOrDefault(emptyMap()).also { if (it.isNotEmpty()) meta = it }
+    }
 
     private var cache: List<DeckInfo>? = null
     private lateinit var dir: java.io.File
@@ -115,7 +129,8 @@ object PreconDecks {
             val a = data.optJSONArray(section) ?: continue
             for (i in 0 until a.length()) {
                 val c = a.optJSONObject(i) ?: continue
-                out += Ref(c.optString("name"), c.optString("setCode"), c.optString("number"), c.optInt("count", 1), c.optBoolean("isFoil"))
+                out += Ref(c.optString("name"), c.optString("setCode"), c.optString("number"), c.optInt("count", 1), c.optBoolean("isFoil"),
+                    commander = section == "commander")
             }
         }
         out
