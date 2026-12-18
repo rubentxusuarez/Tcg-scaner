@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 
@@ -311,17 +312,28 @@ private fun ManaCurve(deck: Deck) {
 private fun DeckCardRow(vm: AppViewModel, deck: Deck, dc: DeckCard) {
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable { vm.open(Route.CardDetail(dc.card)) }.padding(horizontal = 12.dp, vertical = 2.dp),
+        Modifier.fillMaxWidth().clickable { vm.open(Route.CardDetail(dc.card)) }.padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onClick = { vm.changeDeckQuantity(deck.id, dc, -1) }) { Text("−") }
-        Text("${dc.quantity}", fontWeight = FontWeight.Bold)
-        TextButton(onClick = { vm.changeDeckQuantity(deck.id, dc, 1) }) { Text("+") }
-        Column(Modifier.weight(1f)) {
-            Text(dc.card.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(formatPrice(dc.card.price, dc.card.currency), color = Muted, style = MaterialTheme.typography.bodySmall)
+        // Miniatura grande de la carta
+        AsyncImage(
+            dc.card.imageUrl, dc.card.name, contentScale = ContentScale.Crop,
+            modifier = Modifier.size(width = 86.dp, height = 120.dp).clip(RoundedCornerShape(6.dp)),
+        )
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(dc.card.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            if (dc.card.game == Game.MTG && dc.card.cost.isNotBlank()) {
+                Pad(3)
+                ManaCost(dc.card.cost, 22)
+            }
+            Text(formatPrice(dc.card.price, dc.card.currency), color = Muted, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { vm.changeDeckQuantity(deck.id, dc, -1) }) { Text("−", fontSize = 20.sp) }
+                Text("${dc.quantity}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                TextButton(onClick = { vm.changeDeckQuantity(deck.id, dc, 1) }) { Text("+", fontSize = 20.sp) }
+            }
         }
-        if (dc.card.game == Game.MTG) ManaCost(dc.card.cost, 15)
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Opciones") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

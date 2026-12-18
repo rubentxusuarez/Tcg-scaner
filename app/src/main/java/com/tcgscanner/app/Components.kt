@@ -409,9 +409,18 @@ fun ManaCost(cost: String, size: Int = 18) {
             val key = s.firstOrNull { it in "WUBRGC" }?.toString()
             val bg = if (key != null && s.length == 1) MANA_COLORS[key]!! else if (key != null) MANA_COLORS[key]!! else Color(0xFFCAC5C0)
             Box(Modifier.size(size.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+                // Número centrado de verdad (sin el relleno de fuente que lo desplazaba hacia abajo)
                 Text(
                     if (key != null && s.length == 1) "" else s.replace("/", ""),
-                    fontSize = (size * 0.55).sp, color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1,
+                    color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1,
+                    style = androidx.compose.ui.text.TextStyle(
+                        fontSize = (size * 0.62).sp, lineHeight = (size * 0.62).sp,
+                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                            androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                            androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+                        ),
+                    ),
                 )
             }
         }
