@@ -311,7 +311,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }.apply()
     }
     fun changeScanFoil(v: Boolean) { scanFoil = v; prefs.edit().putBoolean("scan_foil", v).apply() }
-    fun matchesScanSet(c: Card): Boolean = scanSet[c.game]?.first?.let { c.setCode.equals(it, true) } ?: false
+    fun matchesScanSet(c: Card): Boolean = scanSet[c.game]?.first?.let {
+        val code = it.substringAfter(':')   // One Piece usa «set:OP01» o «deck:ST01»
+        c.setCode.equals(code, true) || c.number.startsWith("$code-", true)
+    } ?: false
 
     /** Confirmación rápida: tocar una versión la añade al instante. */
     var quickConfirm by mutableStateOf(prefs.getBoolean("quickConfirm", false))

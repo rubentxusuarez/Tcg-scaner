@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -408,8 +409,8 @@ private fun Scanner(vm: AppViewModel) {
             Box(
                 Modifier
                     .align(Alignment.Center)
-                    .padding(bottom = 80.dp)
-                    .fillMaxWidth(0.72f)
+                    .padding(bottom = 90.dp)
+                    .fillMaxWidth(0.66f)
                     .aspectRatio(63f / 88f)
                     .clip(RoundedCornerShape(14.dp))
                     .clickable(
@@ -419,60 +420,53 @@ private fun Scanner(vm: AppViewModel) {
                     .border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)), RoundedCornerShape(14.dp))
             )
 
-            // Parte de arriba apilada en columna: así nada se monta encima de otra cosa
-            Column(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            // Arriba: opciones para las siguientes cartas (idioma, foil y edición)
+            ScanPresets(vm, Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp))
+            if (vm.rulesScan) Row(
+                Modifier.align(Alignment.TopCenter).padding(top = 60.dp).clip(RoundedCornerShape(12.dp))
+                    .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Controles superiores
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Pill(Modifier.height(44.dp)) {
-                        Text("Auto", color = Color.White)
-                        Spacer(Modifier.width(6.dp))
-                        Switch(checked = vm.autoAdd, onCheckedChange = vm::changeAutoAdd)
-                    }
-                    Pill(Modifier.height(44.dp)) {
-                        Text("Rápida", color = Color.White)
-                        Spacer(Modifier.width(6.dp))
-                        Switch(checked = vm.quickConfirm, onCheckedChange = vm::changeQuickConfirm)
-                    }
-                    Pill(Modifier.height(44.dp).clickable { torch = !torch }) {
-                        Text(if (torch) "Flash ON" else "Flash", color = Color.White, modifier = Modifier.padding(horizontal = 6.dp))
-                    }
-                }
-
-                // Opciones para las siguientes cartas: idioma, foil y edición (se conservan hasta cambiarlas)
-                ScanPresets(vm, Modifier)
-
-                if (vm.game == Game.MTG) {
-                    val txt = when {
-                        MtgLocal.busy -> "⬇ " + MtgLocal.status.ifBlank { "Descargando base…" }
-                        !MtgLocal.ready -> "Base local no descargada (Inicio ⚙)"
-                        MtgLocal.lastMs < 0 -> "⚡ Base local: ${MtgLocal.count} cartas"
-                        MtgLocal.lastLocal -> "⚡ Base local · última carta ${MtgLocal.lastMs} ms"
-                        else -> "☁ Internet · última carta ${MtgLocal.lastMs} ms"
-                    }
-                    Pill(Modifier.height(28.dp)) {
-                        Text(txt, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp))
-                    }
-                }
-
-                if (vm.rulesScan) Row(
-                    Modifier.clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("🔍 Modo reglas: apunta a la carta para ver su texto", color = Color.White, style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { vm.selectTab(Tab.LIFE) }) { Text("Volver") }
-                }
+                Text("🔍 Modo reglas: apunta a la carta para ver su texto", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { vm.selectTab(Tab.LIFE) }) { Text("Volver") }
             }
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                // Abajo, debajo del recuadro: controles que se usan poco y estado de la base local
+                if (status !is ScanStatus.Found || (status as ScanStatus.Found).added) {
+                    if (vm.game == Game.MTG) {
+                        val txt = when {
+                            MtgLocal.busy -> "⬇ " + MtgLocal.status.ifBlank { "Descargando base…" }
+                            !MtgLocal.ready -> "Base local no descargada (Inicio ⚙)"
+                            MtgLocal.lastMs < 0 -> "⚡ Base local: ${MtgLocal.count} cartas"
+                            MtgLocal.lastLocal -> "⚡ Base local · última carta ${MtgLocal.lastMs} ms"
+                            else -> "☁ Internet · última carta ${MtgLocal.lastMs} ms"
+                        }
+                        Pill(Modifier.align(Alignment.CenterHorizontally).height(26.dp)) {
+                            Text(txt, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp))
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Pill(Modifier.height(40.dp)) {
+                            Text("Auto", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            Spacer(Modifier.width(4.dp))
+                            Switch(checked = vm.autoAdd, onCheckedChange = vm::changeAutoAdd, modifier = Modifier.scale(0.8f))
+                        }
+                        Pill(Modifier.height(40.dp)) {
+                            Text("Rápida", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            Spacer(Modifier.width(4.dp))
+                            Switch(checked = vm.quickConfirm, onCheckedChange = vm::changeQuickConfirm, modifier = Modifier.scale(0.8f))
+                        }
+                        Pill(Modifier.height(40.dp).clickable { torch = !torch }) {
+                            Text(if (torch) "Flash ON" else "Flash", color = if (torch) Color(0xFFFFD54F) else Color.White,
+                                style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 6.dp))
+                        }
+                    }
+                }
                 when (val st = status) {
                     is ScanStatus.Found -> if (st.added) {
                         StatusText("✓ ${st.cards.first().name} añadida al lote")
@@ -946,7 +940,8 @@ private fun ScanPresets(vm: AppViewModel, modifier: Modifier) {
     var langMenu by remember { mutableStateOf(false) }
     var setPicker by remember { mutableStateOf(false) }
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box {
+        // En Lorcana y Riftbound solo se escanean en inglés: sin selector de idioma
+        if (g != Game.LORCANA && g != Game.RIFTBOUND) Box {
             Pill(Modifier.height(40.dp).clickable { langMenu = true }) {
                 Text("🌐 " + (vm.scanLang[g]?.let { languageLabel(it) } ?: "Idioma auto") + " ▾", color = Color.White,
                     style = MaterialTheme.typography.labelMedium, maxLines = 1)
@@ -971,7 +966,7 @@ private fun ScanPresets(vm: AppViewModel, modifier: Modifier) {
                 Spacer(Modifier.width(5.dp))
             }
             Text(
-                if (set == null) "📦 Edición auto ▾" else "${set.first.uppercase()} · ${set.second} ▾",
+                if (set == null) "📦 Edición auto ▾" else "${set.first.substringAfter(':').uppercase()} · ${set.second} ▾",
                 color = Color.White, style = MaterialTheme.typography.labelMedium,
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
@@ -1020,7 +1015,7 @@ private fun ScanSetPicker(vm: AppViewModel, g: Game, onDismiss: () -> Unit) {
                                     color = Muted, style = MaterialTheme.typography.labelSmall)
                             }
                             // Código de 3 letras (el que viene abajo a la izquierda de la carta)
-                            Text(s.code.uppercase(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
+                            Text(s.code.substringAfter(':').uppercase(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.padding(start = 8.dp))
                         }
                     }
