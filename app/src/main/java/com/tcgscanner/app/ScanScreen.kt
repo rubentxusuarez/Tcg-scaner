@@ -41,6 +41,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -339,9 +342,15 @@ private fun Scanner(vm: AppViewModel) {
                 vm.selectTab(Tab.LIFE)
                 vm.open(Route.CardDetail(cards.first()))
             } else if (autoAdd) {
-                val lang = detectedLanguage(q) ?: vm.lastLanguage(game)
-                vm.addPending(CollectionEntry(cards.first(), 1, (q as? ScanQuery.ByCode)?.foil == true, 0L, "", null, lang, vm.lastCondition()))
-                resumeAfter(q, cards.first().name, cards.first())
+                val lang = vm.scanLang[game] ?: detectedLanguage(q) ?: vm.lastLanguage(game)
+                // Edición fijada en el escáner: se usa esa impresión si existe
+                val pick = if (vm.scanSet[game] == null || vm.matchesScanSet(cards.first())) cards.first()
+                    else cards.firstOrNull { vm.matchesScanSet(it) }
+                        ?: runCatching { CardApi.versions(cards.first()) }.getOrDefault(emptyList()).firstOrNull { vm.matchesScanSet(it) }
+                        ?: cards.first()
+                val foilNow = vm.scanFoil || (q as? ScanQuery.ByCode)?.foil == true
+                vm.addPending(CollectionEntry(pick, 1, foilNow, 0L, "", null, lang, vm.lastCondition()))
+                resumeAfter(q, pick.name, pick)
             } else {
                 status = ScanStatus.Found(q, cards, added = false)
             }
@@ -411,7 +420,7 @@ private fun Scanner(vm: AppViewModel) {
             )
 
             if (vm.rulesScan) Row(
-                Modifier.align(Alignment.TopCenter).padding(top = 64.dp).clip(RoundedCornerShape(12.dp))
+                Modifier.align(Alignment.TopCenter).padding(top = 150.dp).clip(RoundedCornerShape(12.dp))
                     .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -440,6 +449,9 @@ private fun Scanner(vm: AppViewModel) {
                 }
             }
 
+            // Opciones para las siguientes cartas: idioma, foil y edición (se conservan hasta cambiarlas)
+            ScanPresets(vm, Modifier.align(Alignment.TopCenter).padding(top = 60.dp))
+
             if (vm.game == Game.MTG) {
                 val txt = when {
                     MtgLocal.busy -> "⬇ " + MtgLocal.status.ifBlank { "Descargando base…" }
@@ -448,7 +460,7 @@ private fun Scanner(vm: AppViewModel) {
                     MtgLocal.lastLocal -> "⚡ Base local · última carta ${MtgLocal.lastMs} ms"
                     else -> "☁ Internet · última carta ${MtgLocal.lastMs} ms"
                 }
-                Pill(Modifier.align(Alignment.TopCenter).padding(top = 64.dp)) {
+                Pill(Modifier.align(Alignment.TopCenter).padding(top = 108.dp)) {
                     Text(txt, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 }
             }
@@ -578,15 +590,17 @@ private fun ConfirmPanel(
     var versions by remember(found) { mutableStateOf(found.cards) }
     var loadingVersions by remember(found) { mutableStateOf(true) }
     var selected by remember(found) { mutableStateOf(0) }
-    var language by remember(found) { mutableStateOf(detectedLanguage(found.query) ?: vm.lastLanguage(first.game)) }
+    var language by remember(found) { mutableStateOf(vm.scanLang[first.game] ?: detectedLanguage(found.query) ?: vm.lastLanguage(first.game)) }
     var condition by remember(found) { mutableStateOf(vm.lastCondition()) }
-    var foil by remember(found) { mutableStateOf((found.query as? ScanQuery.ByCode)?.foil == true) }
+    var foil by remember(found) { mutableStateOf(vm.scanFoil || (found.query as? ScanQuery.ByCode)?.foil == true) }
     var qty by remember(found) { mutableStateOf(1) }
     var donFilter by remember(found) { mutableStateOf("") }
 
     LaunchedEffect(found) {
         val all = CardApi.versions(first)
         versions = (found.cards + all).distinctBy { it.key }
+        // Edición fijada en el escáner: queda seleccionada esa versión
+        if (vm.scanSet[first.game] != null) versions.indexOfFirst { vm.matchesScanSet(it) }.takeIf { it >= 0 }?.let { selected = it }
         loadingVersions = false
     }
 
@@ -914,5 +928,75 @@ fun SaveScanDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave: (Binder) -> 
         text = { Text("Se descartan las cartas escaneadas sin guardar.") },
         confirmButton = { TextButton(onClick = { vm.clearPending(); confirmClear = false; onDismiss() }) { Text("Vaciar") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancelar") } },
+    )
+}
+
+
+@Composable
+private fun ScanPresets(vm: AppViewModel, modifier: Modifier) {
+    val g = vm.game
+    var langMenu by remember { mutableStateOf(false) }
+    var setPicker by remember { mutableStateOf(false) }
+    Row(modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box {
+            Pill(Modifier.clickable { langMenu = true }) {
+                Text("🌐 " + (vm.scanLang[g]?.let { languageLabel(it) } ?: "Idioma auto") + " ▾", color = Color.White,
+                    style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 8.dp), maxLines = 1)
+            }
+            DropdownMenu(expanded = langMenu, onDismissRequest = { langMenu = false }) {
+                DropdownMenuItem(text = { Text("Automático (el que se detecte)") }, onClick = { langMenu = false; vm.setScanLang(g, null) })
+                languagesFor(g).forEach { (code, label) ->
+                    DropdownMenuItem(text = { Text(label) }, onClick = { langMenu = false; vm.setScanLang(g, code) })
+                }
+            }
+        }
+        Pill(Modifier.clickable { vm.changeScanFoil(!vm.scanFoil) }) {
+            Text(if (vm.scanFoil) "✨ Foil" else "No foil", color = if (vm.scanFoil) Color(0xFFFFD54F) else Color.White,
+                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 8.dp), maxLines = 1)
+        }
+        Pill(Modifier.weight(1f, fill = false).clickable { setPicker = true }) {
+            Text("📦 " + (vm.scanSet[g]?.second ?: "Edición auto") + " ▾", color = Color.White,
+                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 8.dp),
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+    if (setPicker) ScanSetPicker(vm, g) { setPicker = false }
+}
+
+@Composable
+private fun ScanSetPicker(vm: AppViewModel, g: Game, onDismiss: () -> Unit) {
+    var sets by remember { mutableStateOf<List<SetInfo>?>(null) }
+    var q by remember { mutableStateOf("") }
+    LaunchedEffect(g) { sets = runCatching { CardApi.sets(g) }.getOrDefault(emptyList()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edición para las siguientes cartas") },
+        text = {
+            Column {
+                OutlinedTextField(q, { q = it }, singleLine = true, label = { Text("Buscar edición o código") },
+                    modifier = Modifier.fillMaxWidth())
+                Pad(4)
+                TextButton(onClick = { vm.setScanSet(g, null, null); onDismiss() }) { Text("Automática (la que se detecte)") }
+                val list = (sets ?: emptyList()).filter {
+                    q.isBlank() || it.name.contains(q.trim(), true) || it.code.contains(q.trim(), true)
+                }
+                if (sets == null) Text("Cargando ediciones…", color = Muted)
+                else if (sets!!.isEmpty()) Text("No se han podido cargar las ediciones (sin conexión).", color = Down)
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(list.size) { i ->
+                        val s = list[i]
+                        Row(
+                            Modifier.fillMaxWidth().clickable { vm.setScanSet(g, s.code, s.name); onDismiss() }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(s.name, Modifier.weight(1f))
+                            Text(s.code.uppercase() + (if (s.released.length >= 4) " · " + s.released.take(4) else ""),
+                                color = Muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
 }
