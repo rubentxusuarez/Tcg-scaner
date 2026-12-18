@@ -806,6 +806,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deck(id: String) = decks.firstOrNull { it.id == id }
 
+    /** Las cartas de un mazo como filas de colección (para exportar o pasarlas a una colección o lista). */
+    fun deckEntries(d: Deck, includeSide: Boolean = true, binderId: String = ""): List<CollectionEntry> =
+        d.cards.filter { includeSide || it.board != Board.SIDE }.map {
+            CollectionEntry(it.card, it.quantity, false, System.currentTimeMillis(), binderId, null, lastLanguage(d.game), lastCondition())
+        }
+
+    /** Copia las cartas del mazo a una colección o lista (un solo guardado). Devuelve cuántas cartas. */
+    fun deckToBinder(d: Deck, binderId: String, includeSide: Boolean): Int {
+        val rows = deckEntries(d, includeSide, binderId)
+        for (e in rows) {
+            val price = e.card.price
+            val entry = e.copy(addedPrice = price)
+            val idx = collection.indexOfFirst { it.id == entry.id }
+            if (idx >= 0) collection[idx] = collection[idx].copy(quantity = collection[idx].quantity + entry.quantity)
+            else collection.add(0, entry)
+        }
+        save()
+        return rows.sumOf { it.quantity }
+    }
+
     private fun updateDeck(id: String, f: (Deck) -> Deck) {
         val i = decks.indexOfFirst { it.id == id }
         if (i >= 0) { decks[i] = f(decks[i]); save() }

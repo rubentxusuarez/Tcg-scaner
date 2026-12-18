@@ -195,6 +195,7 @@ fun DeckScreen(vm: AppViewModel, deckId: String) {
     var confirmDelete by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var combos by remember { mutableStateOf(false) }
+    var toBinder by remember { mutableStateOf(false) }
 
     if (deck == null) {
         Column { TopBar("Mazo", onBack = { vm.back() }); EmptyState("Este mazo ya no existe.") }
@@ -202,6 +203,7 @@ fun DeckScreen(vm: AppViewModel, deckId: String) {
     }
 
     if (combos) DeckCombosDialog(vm, deck) { combos = false }
+    if (toBinder) DeckToBinderDialog(vm, deck) { toBinder = false }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 90.dp)) {
             item {
@@ -233,6 +235,12 @@ fun DeckScreen(vm: AppViewModel, deckId: String) {
                                         .putExtra(Intent.EXTRA_TEXT, vm.deckAsText(deck))
                                     context.startActivity(Intent.createChooser(send, "Compartir mazo"))
                                 })
+                                DropdownMenuItem(text = { Text("Exportar CSV (Cardmarket / CardTrader)") }, onClick = {
+                                    menu = false
+                                    Share.csv(context, deck.name, vm.csvFor(vm.deckEntries(deck)),
+                                        "Mazo «${deck.name}» (${deck.count} cartas) en CSV, formato Cardmarket.")
+                                })
+                                DropdownMenuItem(text = { Text("Pasar a una colección o lista…") }, onClick = { menu = false; toBinder = true })
                                 DropdownMenuItem(text = { Text("Renombrar") }, onClick = { menu = false; rename = true })
                                 DropdownMenuItem(text = { Text("Eliminar mazo") }, onClick = { menu = false; confirmDelete = true })
                             }
@@ -482,5 +490,57 @@ private fun PreconPickerDialog(vm: AppViewModel, onBack: () -> Unit, onDone: () 
             }
         },
         confirmButton = { TextButton(enabled = working == null, onClick = onBack) { Text("Atrás") } },
+    )
+}
+
+
+/** Copiar las cartas de un mazo a una colección o lista (existente o nueva). */
+@Composable
+private fun DeckToBinderDialog(vm: AppViewModel, deck: Deck, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var isList by remember { mutableStateOf(false) }
+    val options = if (isList) vm.listsFor(deck.game) else vm.collectionsFor(deck.game).filter { !vm.isLocked(it.id) }
+    var target by remember(isList) { mutableStateOf(options.firstOrNull()?.id ?: "__new") }
+    var newName by remember { mutableStateOf(deck.name) }
+    var side by remember { mutableStateOf(false) }
+    val hasSide = deck.cards.any { it.board == Board.SIDE }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pasar «${deck.name}»") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text("Se copian las cartas del mazo (el mazo no cambia).", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Pad(6)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(!isList, { isList = false }, { Text("Colección") })
+                    FilterChip(isList, { isList = true }, { Text("Lista") })
+                }
+                options.forEach { b ->
+                    Row(Modifier.fillMaxWidth().clickable { target = b.id }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(target == b.id, { target = b.id })
+                        Text(b.name)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().clickable { target = "__new" }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.RadioButton(target == "__new", { target = "__new" })
+                    Text(if (isList) "Nueva lista" else "Nueva colección")
+                }
+                if (target == "__new") OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text("Nombre") },
+                    modifier = Modifier.fillMaxWidth())
+                if (hasSide) Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(side, { side = it })
+                    Text("Incluir el banquillo")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val id = if (target == "__new") vm.addBinder(newName.trim(), isList, deck.game).id else target
+                val n = vm.deckToBinder(deck, id, side)
+                Toast.makeText(context, "$n cartas copiadas a «${vm.binderName(id)}»", Toast.LENGTH_SHORT).show()
+                onDismiss()
+            }) { Text("Copiar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
