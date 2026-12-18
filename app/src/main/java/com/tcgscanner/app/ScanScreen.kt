@@ -419,49 +419,56 @@ private fun Scanner(vm: AppViewModel) {
                     .border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)), RoundedCornerShape(14.dp))
             )
 
-            if (vm.rulesScan) Row(
-                Modifier.align(Alignment.TopCenter).padding(top = 150.dp).clip(RoundedCornerShape(12.dp))
-                    .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // Parte de arriba apilada en columna: así nada se monta encima de otra cosa
+            Column(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("🔍 Modo reglas: apunta a la carta para ver su texto", color = Color.White, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { vm.selectTab(Tab.LIFE) }) { Text("Volver") }
-            }
+                // Controles superiores
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Pill(Modifier.height(44.dp)) {
+                        Text("Auto", color = Color.White)
+                        Spacer(Modifier.width(6.dp))
+                        Switch(checked = vm.autoAdd, onCheckedChange = vm::changeAutoAdd)
+                    }
+                    Pill(Modifier.height(44.dp)) {
+                        Text("Rápida", color = Color.White)
+                        Spacer(Modifier.width(6.dp))
+                        Switch(checked = vm.quickConfirm, onCheckedChange = vm::changeQuickConfirm)
+                    }
+                    Pill(Modifier.height(44.dp).clickable { torch = !torch }) {
+                        Text(if (torch) "Flash ON" else "Flash", color = Color.White, modifier = Modifier.padding(horizontal = 6.dp))
+                    }
+                }
 
-            // Controles superiores
-            Row(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Pill {
-                    Text("Auto", color = Color.White)
-                    Spacer(Modifier.width(6.dp))
-                    Switch(checked = vm.autoAdd, onCheckedChange = vm::changeAutoAdd)
-                }
-                Pill {
-                    Text("Rápida", color = Color.White)
-                    Spacer(Modifier.width(6.dp))
-                    Switch(checked = vm.quickConfirm, onCheckedChange = vm::changeQuickConfirm)
-                }
-                Pill(Modifier.clickable { torch = !torch }) {
-                    Text(if (torch) "Flash ON" else "Flash", color = Color.White, modifier = Modifier.padding(8.dp))
-                }
-            }
+                // Opciones para las siguientes cartas: idioma, foil y edición (se conservan hasta cambiarlas)
+                ScanPresets(vm, Modifier)
 
-            // Opciones para las siguientes cartas: idioma, foil y edición (se conservan hasta cambiarlas)
-            ScanPresets(vm, Modifier.align(Alignment.TopCenter).padding(top = 60.dp))
-
-            if (vm.game == Game.MTG) {
-                val txt = when {
-                    MtgLocal.busy -> "⬇ " + MtgLocal.status.ifBlank { "Descargando base…" }
-                    !MtgLocal.ready -> "Base local no descargada (Inicio ⚙)"
-                    MtgLocal.lastMs < 0 -> "⚡ Base local: ${MtgLocal.count} cartas"
-                    MtgLocal.lastLocal -> "⚡ Base local · última carta ${MtgLocal.lastMs} ms"
-                    else -> "☁ Internet · última carta ${MtgLocal.lastMs} ms"
+                if (vm.game == Game.MTG) {
+                    val txt = when {
+                        MtgLocal.busy -> "⬇ " + MtgLocal.status.ifBlank { "Descargando base…" }
+                        !MtgLocal.ready -> "Base local no descargada (Inicio ⚙)"
+                        MtgLocal.lastMs < 0 -> "⚡ Base local: ${MtgLocal.count} cartas"
+                        MtgLocal.lastLocal -> "⚡ Base local · última carta ${MtgLocal.lastMs} ms"
+                        else -> "☁ Internet · última carta ${MtgLocal.lastMs} ms"
+                    }
+                    Pill(Modifier.height(28.dp)) {
+                        Text(txt, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp))
+                    }
                 }
-                Pill(Modifier.align(Alignment.TopCenter).padding(top = 108.dp)) {
-                    Text(txt, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+
+                if (vm.rulesScan) Row(
+                    Modifier.clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("🔍 Modo reglas: apunta a la carta para ver su texto", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { vm.selectTab(Tab.LIFE) }) { Text("Volver") }
                 }
             }
 
@@ -937,11 +944,11 @@ private fun ScanPresets(vm: AppViewModel, modifier: Modifier) {
     val g = vm.game
     var langMenu by remember { mutableStateOf(false) }
     var setPicker by remember { mutableStateOf(false) }
-    Row(modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
-            Pill(Modifier.clickable { langMenu = true }) {
+            Pill(Modifier.height(40.dp).clickable { langMenu = true }) {
                 Text("🌐 " + (vm.scanLang[g]?.let { languageLabel(it) } ?: "Idioma auto") + " ▾", color = Color.White,
-                    style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 8.dp), maxLines = 1)
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
             DropdownMenu(expanded = langMenu, onDismissRequest = { langMenu = false }) {
                 DropdownMenuItem(text = { Text("Automático (el que se detecte)") }, onClick = { langMenu = false; vm.setScanLang(g, null) })
@@ -950,11 +957,11 @@ private fun ScanPresets(vm: AppViewModel, modifier: Modifier) {
                 }
             }
         }
-        Pill(Modifier.clickable { vm.changeScanFoil(!vm.scanFoil) }) {
+        Pill(Modifier.height(40.dp).clickable { vm.changeScanFoil(!vm.scanFoil) }) {
             Text(if (vm.scanFoil) "✨ Foil" else "No foil", color = if (vm.scanFoil) Color(0xFFFFD54F) else Color.White,
-                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 8.dp), maxLines = 1)
+                style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
-        Pill(Modifier.weight(1f, fill = false).clickable { setPicker = true }) {
+        Pill(Modifier.height(40.dp).weight(1f, fill = false).clickable { setPicker = true }) {
             val set = vm.scanSet[g]
             val icon = vm.scanSetIcon[g]
             if (set != null && icon != null) {
@@ -964,7 +971,7 @@ private fun ScanPresets(vm: AppViewModel, modifier: Modifier) {
             }
             Text(
                 if (set == null) "📦 Edición auto ▾" else "${set.first.uppercase()} · ${set.second} ▾",
-                color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 8.dp),
+                color = Color.White, style = MaterialTheme.typography.labelMedium,
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         }
