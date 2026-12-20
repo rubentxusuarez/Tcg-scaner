@@ -1,5 +1,6 @@
 package com.tcgscanner.app
 
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.drawscope.scale
 import android.content.Context
@@ -683,7 +684,32 @@ private fun DiceDialog(onDismiss: () -> Unit) {
     var result by remember { mutableStateOf("Elige qué tirar") }
     var custom by remember { mutableStateOf("100") }
     var n by remember { mutableIntStateOf(0) }
-    fun roll(sides: Int) { n++; result = "d$sides → ${Random.nextInt(1, sides + 1)}" }
+    var rolling by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val haptic = LocalHapticFeedback.current
+    /** Animación de unos 3 s: los valores pasan rápido y cada vez más despacio hasta pararse en el resultado. */
+    fun spin(frame: () -> String, final: String) {
+        n++
+        job?.cancel()
+        job = scope.launch {
+            rolling = true
+            var wait = 25.0
+            var total = 0.0
+            while (total < 2700) {
+                result = frame()
+                if (LifeStore.vibrate) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                delay(wait.toLong()); total += wait
+                wait *= 1.16
+            }
+            result = final
+            rolling = false
+            if (LifeStore.vibrate) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+    fun roll(sides: Int) {
+        spin({ "d$sides → ${Random.nextInt(1, sides + 1)}" }, "d$sides → ${Random.nextInt(1, sides + 1)}")
+    }
     val players = LifeStore.squares.withIndex().filter { !(LifeStore.preset == "naruto" && it.value.perRound) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -693,14 +719,21 @@ private fun DiceDialog(onDismiss: () -> Unit) {
                 Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel2).padding(18.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(result, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center) }
+                ) {
+                    Text(
+                        result, fontSize = if (rolling) 24.sp else 30.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        color = if (rolling) Muted else MaterialTheme.colorScheme.primary,
+                    )
+                }
                 Pad(10)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { n++; result = if (Random.nextBoolean()) "🪙 Cara" else "🪙 Cruz" }) { Text("Moneda") }
+                    OutlinedButton(onClick = {
+                        spin({ if (Random.nextBoolean()) "🪙 Cara" else "🪙 Cruz" }, if (Random.nextBoolean()) "🪙 Cara" else "🪙 Cruz")
+                    }) { Text("Moneda") }
                     listOf(4, 6, 8, 10, 12, 20).forEach { s -> OutlinedButton(onClick = { roll(s) }) { Text("d$s") } }
                     OutlinedButton(onClick = {
-                        n++
-                        result = "🎯 " + (players.randomOrNull()?.value?.label ?: "—")
+                        val name = { "🎯 " + (players.randomOrNull()?.value?.label ?: "—") }
+                        spin(name, name())
                     }) { Text("Jugador al azar") }
                 }
                 Pad(8)
