@@ -540,7 +540,18 @@ private fun SquarePanel(i: Int, onEdit: () -> Unit) {
         Box(
             Modifier.align(Alignment.TopCenter).padding(top = 10.dp).clip(RoundedCornerShape(12.dp))
                 .background(Color.White.copy(alpha = 0.55f)).clickable(onClick = onEdit).padding(horizontal = 12.dp, vertical = 5.dp),
-        ) { Text(sq.label, color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(sq.label, color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Naruto: partidas ganadas en el mejor de 3, al lado del nombre
+                if (p.key == "naruto" && !sq.perRound && i in 0..1) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Ink.copy(alpha = 0.8f)).padding(horizontal = 8.dp, vertical = 1.dp)) {
+                        Text("🏆 ${LifeStore.wins[i]}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
         Column(
             Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
