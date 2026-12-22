@@ -45,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -159,6 +160,13 @@ object LifeStore {
     /** Pantalla en horizontal (Naruto Mythos: el móvil se pone de lado en la mesa). */
     var landscape by mutableStateOf(false)
     val mana = mutableStateListOf(0, 0, 0, 0, 0, 0, 0)   // W U B R G C y tormenta
+    // Naruto Mythos: cronómetro del enfrentamiento, quién ha pasado en la misión y mejor de 3
+    var clockMin by mutableIntStateOf(45)         // 0 = cuenta hacia arriba
+    var clockAcc by mutableLongStateOf(0L)        // ms acumulados con el reloj parado
+    var clockStart by mutableLongStateOf(0L)      // momento en que se puso en marcha (0 = parado)
+    val passed = mutableStateListOf(false, false)
+    val wins = mutableStateListOf(0, 0)
+    var gameEnd by mutableStateOf<Int?>(null)     // fin de partida pendiente: 0/1 ganador, -1 empate
     val history = mutableStateListOf<LifeHist>()
 
     val p: LifePreset get() = LIFE_PRESETS.firstOrNull { it.key == preset } ?: LIFE_PRESETS[0]
@@ -174,6 +182,9 @@ object LifeStore {
             cmdLoss = o.optBoolean("cmdLoss", true); keepOn = o.optBoolean("keepOn", true)
             vibrate = o.optBoolean("vibrate", true); hideBars = o.optBoolean("hideBars", false)
             landscape = o.optBoolean("landscape2", false)
+            clockMin = o.optInt("clockMin", 45); clockAcc = o.optLong("clockAcc", 0L); clockStart = o.optLong("clockStart", 0L)
+            o.optJSONArray("passed")?.let { a -> for (i in 0 until minOf(2, a.length())) passed[i] = a.optBoolean(i) }
+            o.optJSONArray("wins")?.let { a -> for (i in 0 until minOf(2, a.length())) wins[i] = a.optInt(i) }
             o.optJSONArray("mana")?.let { a -> for (i in 0 until minOf(a.length(), mana.size)) mana[i] = a.optInt(i) }
             o.optJSONArray("hist")?.let { a ->
                 for (i in 0 until a.length()) a.optJSONObject(i)?.let { h ->
@@ -192,6 +203,9 @@ object LifeStore {
     fun save() {
         val o = JSONObject().put("preset", preset).put("round", round).put("edge", edge)
             .put("cmdLoss", cmdLoss).put("keepOn", keepOn).put("vibrate", vibrate).put("hideBars", hideBars).put("landscape2", landscape)
+            .put("clockMin", clockMin).put("clockAcc", clockAcc).put("clockStart", clockStart)
+            .put("passed", JSONArray().also { a -> passed.forEach { a.put(it) } })
+            .put("wins", JSONArray().also { a -> wins.forEach { a.put(it) } })
             .put("sq", JSONArray().also { a -> squares.forEach { a.put(it.json()) } })
             .put("mana", JSONArray().also { a -> mana.forEach { a.put(it) } })
             .put("hist", JSONArray().also { a ->
@@ -255,8 +269,56 @@ object LifeStore {
 
     fun toggleEdge() { edge = if (edge == 0) 1 else 0; save() }
 
+    // ---------------------------------------------------------- Naruto: crono, pasar y mejor de 3
+    const val MISSIONS = 4
+    val clockOn get() = clockStart > 0
+    fun clockMs(now: Long = System.currentTimeMillis()) = clockAcc + if (clockStart > 0) now - clockStart else 0L
+    fun toggleClock() {
+        val now = System.currentTimeMillis()
+        if (clockStart > 0) { clockAcc += now - clockStart; clockStart = 0 } else clockStart = now
+        save()
+    }
+    fun resetClock() { clockAcc = 0; clockStart = 0; save() }
+    fun changeClockMin(m: Int) { clockMin = m.coerceIn(0, 300); save() }
+
+    /** Un jugador pasa (o se arrepiente). Cuando pasan los dos se acaba la misión; tras la última, la partida. */
+    fun pass(pl: Int) {
+        passed[pl] = !passed[pl]
+        if (passed[0] && passed[1]) {
+            passed[0] = false; passed[1] = false
+            if (round < MISSIONS) nextRound(1)
+            else {
+                val a = squares.getOrNull(0)?.value ?: 0
+                val b = squares.getOrNull(1)?.value ?: 0
+                gameEnd = if (a > b) 0 else if (b > a) 1 else -1
+            }
+        }
+        save()
+    }
+
+    /** Apunta la partida en el mejor de 3 y prepara la siguiente (el crono sigue). */
+    fun nextGame(winner: Int) {
+        if (winner in 0..1) wins[winner] = wins[winner] + 1
+        val w = if (winner in 0..1) squares.getOrNull(winner)?.label.orEmpty() else "Empate"
+        history.add(0, LifeHist(System.currentTimeMillis(), p.name, w,
+            squares.joinToString(" · ") { "${it.label} ${it.value}" } + " · Mejor de 3: ${wins[0]}–${wins[1]}"))
+        for (i in squares.indices) squares[i] = squares[i].copy(value = squares[i].start)
+        round = 1; passed[0] = false; passed[1] = false; gameEnd = null
+        save()
+    }
+
+    /** Empieza un mejor de 3 nuevo: marcador y crono a cero. */
+    fun newMatch() {
+        wins[0] = 0; wins[1] = 0; passed[0] = false; passed[1] = false; gameEnd = null
+        for (i in squares.indices) squares[i] = squares[i].copy(value = squares[i].start)
+        round = 1; clockAcc = 0; clockStart = 0
+        save()
+    }
+
     private fun clearExtras() {
         round = 1
+        // Reiniciar también pone a cero el crono, los pases y el mejor de 3
+        clockAcc = 0; clockStart = 0; passed[0] = false; passed[1] = false; wins[0] = 0; wins[1] = 0; gameEnd = null
         edge = Random.nextInt(2)
         for (i in mana.indices) mana[i] = 0
     }
@@ -353,7 +415,10 @@ fun LifeScreen(vm: AppViewModel) {
     val toolbarAt = if (rows.size <= 1) -1 else rows.size / 2
     Column(Modifier.fillMaxSize().background(Color.Black).padding(4.dp)) {
         rows.forEachIndexed { ri, row ->
-            if (ri == toolbarAt) LifeToolbar(vm) { dialog = it }
+            if (ri == toolbarAt) {
+                if (LifeStore.preset == "naruto") NarutoBar { dialog = "clock" }
+                LifeToolbar(vm) { dialog = it }
+            }
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 row.forEach { (i, rot) ->
                     Box(Modifier.weight(1f).fillMaxHeight().padding(3.dp).rotated(rot)) { SquarePanel(i) { editing = i } }
@@ -369,7 +434,9 @@ fun LifeScreen(vm: AppViewModel) {
         "dice" -> DiceDialog { dialog = "" }
         "mana" -> ManaDialog { dialog = "" }
         "settings" -> LifeSettingsDialog { dialog = "" }
+        "clock" -> ClockDialog { dialog = "" }
     }
+    if (LifeStore.preset == "naruto" && LifeStore.gameEnd != null) GameEndDialog()
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -956,4 +1023,139 @@ private fun DS.drawStar(c: androidx.compose.ui.geometry.Offset, w: Float, col: C
         if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
     path.close(); drawPath(path, col)
+}
+
+
+// ------------------------------------------------------------------ Naruto Mythos: crono, pasar y mejor de 3
+
+private fun clockText(ms: Long): String {
+    val t = kotlin.math.abs(ms) / 1000
+    val h = t / 3600; val m = (t % 3600) / 60; val sec = t % 60
+    return (if (h > 0) "$h:" + "%02d".format(m) else "%02d".format(m)) + ":" + "%02d".format(sec)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NarutoBar(openClock: () -> Unit) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(LifeStore.clockOn) {
+        now = System.currentTimeMillis()
+        while (LifeStore.clockOn) { delay(250); now = System.currentTimeMillis() }
+    }
+    val haptic = LocalHapticFeedback.current
+    val elapsed = LifeStore.clockMs(now)
+    val countDown = LifeStore.clockMin > 0
+    val left = LifeStore.clockMin * 60_000L - elapsed
+    val over = countDown && left <= 0
+    LaunchedEffect(over) { if (over && LifeStore.vibrate) haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+    Row(
+        Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        PassBtn(0, Modifier.weight(1f))
+        Column(
+            Modifier.weight(1.3f).fillMaxHeight().clip(RoundedCornerShape(14.dp))
+                .background(if (over) Color(0xFFB71C1C) else Color.White.copy(alpha = 0.12f))
+                .combinedClickable(onClick = { LifeStore.toggleClock() }, onLongClick = openClock),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                (if (LifeStore.clockOn) "⏱ " else "⏸ ") + (if (!countDown) clockText(elapsed) else if (over) "+" + clockText(left) else clockText(left)),
+                color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            )
+            Text(
+                "Misión ${LifeStore.round}/${LifeStore.MISSIONS} · Bo3 ${LifeStore.wins[0]}–${LifeStore.wins[1]}",
+                color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = 1,
+            )
+        }
+        PassBtn(1, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun PassBtn(pl: Int, modifier: Modifier) {
+    val on = LifeStore.passed[pl]
+    val col = Color(NARUTO_PTS[pl])
+    Box(
+        modifier.fillMaxHeight().clip(RoundedCornerShape(14.dp))
+            .background(if (on) col else Color.Transparent)
+            .border(2.dp, col, RoundedCornerShape(14.dp))
+            .clickable { LifeStore.pass(pl) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(if (on) "✓ J${pl + 1} pasa" else "J${pl + 1} · Pasar", color = if (on) Ink else Color.White,
+            fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClockDialog(onDismiss: () -> Unit) {
+    var minutes by remember { mutableStateOf(LifeStore.clockMin.toString()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Cronómetro") },
+        text = {
+            Column {
+                Text("Toca el reloj para ponerlo en marcha o pararlo. El tiempo es para todo el mejor de 3.", style = MaterialTheme.typography.bodySmall)
+                Pad(8)
+                OutlinedTextField(
+                    minutes, { minutes = it.filter { c -> c.isDigit() }.take(3) }, singleLine = true,
+                    label = { Text("Minutos (0 = contar hacia arriba)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+                )
+                Pad(6)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(30, 40, 45, 50, 60).forEach { m -> OutlinedButton(onClick = { minutes = m.toString() }) { Text("$m") } }
+                }
+                Pad(6)
+                TextButton(onClick = { LifeStore.resetClock() }) { Text("Poner el crono a cero", color = Down) }
+                TextButton(onClick = { LifeStore.newMatch(); onDismiss() }) { Text("Nuevo mejor de 3 (marcador y crono a cero)", color = Down) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { LifeStore.changeClockMin(minutes.toIntOrNull() ?: 0); onDismiss() }) { Text("Guardar") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun GameEndDialog() {
+    val res = LifeStore.gameEnd ?: return
+    val a = LifeStore.squares.getOrNull(0)?.value ?: 0
+    val b = LifeStore.squares.getOrNull(1)?.value ?: 0
+    var winner by remember(res) { mutableIntStateOf(res) }
+    val w0 = LifeStore.wins[0] + if (winner == 0) 1 else 0
+    val w1 = LifeStore.wins[1] + if (winner == 1) 1 else 0
+    val matchOver = w0 >= 2 || w1 >= 2
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Fin de la partida") },
+        text = {
+            Column {
+                Text("Han pasado los dos en la última misión.  J1 $a  ·  J2 $b", style = MaterialTheme.typography.bodyMedium)
+                Pad(8)
+                Text("Ganador (puedes cambiarlo):", color = Muted, style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0 to "J1", 1 to "J2", -1 to "Empate").forEach { (k, t) ->
+                        val sel = winner == k
+                        Box(
+                            Modifier.clip(RoundedCornerShape(12.dp)).background(if (sel) Accent.color.copy(alpha = 0.4f) else Panel2)
+                                .clickable { winner = k }.padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) { Text(t, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) }
+                    }
+                }
+                Pad(8)
+                Text("Mejor de 3: $w0 – $w1", fontWeight = FontWeight.Bold)
+                if (matchOver) Text("🏆 ${if (w0 >= 2) "J1" else "J2"} gana el mejor de 3", color = Up, fontWeight = FontWeight.Bold)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                LifeStore.nextGame(winner)
+                if (matchOver) LifeStore.newMatch()
+            }) { Text(if (matchOver) "Guardar y nuevo mejor de 3" else "Siguiente partida") }
+        },
+        dismissButton = { TextButton(onClick = { LifeStore.gameEnd = null }) { Text("Volver (corregir)") } },
+    )
 }

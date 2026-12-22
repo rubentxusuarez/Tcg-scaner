@@ -526,7 +526,7 @@ private fun detectedLanguage(q: ScanQuery): String? {
 private fun hintFor(game: Game) = when (game) {
     Game.MTG -> "Encuadra la carta: se lee el nombre o el código de edición (abajo a la izquierda)"
     Game.ONE_PIECE -> "Enfoca el código de la carta (p. ej. OP01-001), abajo a la derecha. Las DON!! se reconocen por «DON!! CARD»"
-    Game.LORCANA -> "Enfoca la línea inferior: 12/204 • EN • 3"
+    Game.LORCANA -> "Enfoca la línea inferior: 12/204 • EN • 3 (promos: 10/P4 • EN • 13)"
     Game.RIFTBOUND -> "Enfoca el código inferior (p. ej. OGN • 001/298)"
     Game.DBFW -> "Enfoca el código de la carta (p. ej. FB01-001)"
 }

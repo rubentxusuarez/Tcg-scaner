@@ -59,7 +59,10 @@ object Parsers {
                 val num = it.groupValues[2].padStart(3, '0')
                 ScanQuery.ByCode(game, "$set-$num", set, num)
             }
-            Game.LORCANA -> LORCANA_TYPED.matchEntire(t)?.let {
+            Game.LORCANA -> LORCANA_PROMO_TYPED.matchEntire(t)?.let {
+                ScanQuery.ByCode(Game.LORCANA, "${it.groupValues[2].uppercase()}/${it.groupValues[1].trimStart('0')}",
+                    it.groupValues[2].uppercase(), it.groupValues[1].trimStart('0').ifEmpty { "0" })
+            } ?: LORCANA_TYPED.matchEntire(t)?.let {
                 ScanQuery.ByCode(game, "${it.groupValues[1]}/${it.groupValues[2]}", it.groupValues[1], it.groupValues[2])
             }
             Game.MTG -> MTG_TYPED.matchEntire(t)?.let {
@@ -183,16 +186,21 @@ object Parsers {
     // -------------------------------------------------------------- Lorcana
 
     // Ejemplo de la línea inferior: "12/204 • EN • 3"  (número/total • idioma • set)
+    // En las promos el total es el código de la colección promo: "10/P4 • EN • 13" → carta 10 del set P4
     private val LORCANA_LINE = Regex(
-        """(\d{1,3})\s*/\s*(\d{1,3})\s*[•·.*\-]?\s*([A-Z]{2})\s*[•·.*\-]?\s*(\d{1,2})\b"""
+        """(\d{1,3})\s*/\s*(\d{1,3}|[A-Z]{1,3}\s?\d{0,2})\s*[•·.*\-]?\s*([A-Z]{2})\s*[•·.*\-]?\s*(\d{1,2})\b"""
     )
+    private val LORCANA_PROMO_TYPED = Regex("""^\s*(\d{1,3})\s*/\s*([A-Za-z]{1,3}\d{1,2})\s*$""")
     private val LORCANA_TYPED = Regex("""^\s*(\d{1,2})\s*[/ -]\s*(\d{1,3})\s*$""")
 
     private fun parseLorcana(lines: List<OcrLine>): ScanQuery? {
         for (line in lines) {
             val m = LORCANA_LINE.find(line.text.uppercase()) ?: continue
             val number = m.groupValues[1].trimStart('0').ifEmpty { "0" }
-            val set = m.groupValues[4].trimStart('0').ifEmpty { "0" }
+            val total = m.groupValues[2].replace(" ", "")
+            // Promo: el «total» lleva letras (P1…P4, C2, D23, CC1…)
+            val set = if (total.any { it.isLetter() }) total
+                else m.groupValues[4].trimStart('0').ifEmpty { "0" }
             return ScanQuery.ByCode(Game.LORCANA, "$set/$number", set, number, m.groupValues[3].lowercase())
         }
         return null
