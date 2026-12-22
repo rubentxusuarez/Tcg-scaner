@@ -166,7 +166,8 @@ object LifeStore {
     var clockStart by mutableLongStateOf(0L)      // momento en que se puso en marcha (0 = parado)
     val passed = mutableStateListOf(false, false)
     val wins = mutableStateListOf(0, 0)
-    var gameEnd by mutableStateOf<Int?>(null)     // fin de partida pendiente: 0/1 ganador, -1 empate
+    var gameEnd by mutableStateOf<Int?>(null)     // (ya no se usa)
+    var lastResult by mutableStateOf<String?>(null)  // aviso del resultado de la partida que acaba de terminar
     val history = mutableStateListOf<LifeHist>()
 
     val p: LifePreset get() = LIFE_PRESETS.firstOrNull { it.key == preset } ?: LIFE_PRESETS[0]
@@ -287,16 +288,28 @@ object LifeStore {
         if (passed[0] && passed[1]) {
             passed[0] = false; passed[1] = false
             if (round < MISSIONS) nextRound(1)
-            else {
-                val a = squares.getOrNull(0)?.value ?: 0
-                val b = squares.getOrNull(1)?.value ?: 0
-                gameEnd = if (a > b) 0 else if (b > a) 1 else -1
-            }
+            else finishGame()
         }
         save()
     }
 
-    /** Apunta la partida en el mejor de 3 y prepara la siguiente (el crono sigue). */
+    /** En la misión 4 los dos han pulsado «Terminar»: gana quien tenga más puntos (empate: quien tenga el Edge). */
+    private fun finishGame() {
+        val a = squares.getOrNull(0)?.value ?: 0
+        val b = squares.getOrNull(1)?.value ?: 0
+        val winner = if (a > b) 0 else if (b > a) 1 else edge
+        nextGame(winner)
+        resetClock()
+        val tie = if (a == b) " (empate a puntos: gana por el Edge)" else ""
+        lastResult = if (wins[winner] >= 2) {
+            val r = "🏆 J${winner + 1} gana el mejor de 3 (${wins[0]}–${wins[1]}). Partida: $a–$b$tie"
+            wins[0] = 0; wins[1] = 0
+            r
+        } else "J${winner + 1} gana la partida $a–$b$tie · Mejor de 3: ${wins[0]}–${wins[1]}"
+        save()
+    }
+
+    /** Apunta la partida en el mejor de 3 y prepara la siguiente. */
     fun nextGame(winner: Int) {
         if (winner in 0..1) wins[winner] = wins[winner] + 1
         val w = if (winner in 0..1) squares.getOrNull(winner)?.label.orEmpty() else "Empate"
@@ -436,7 +449,15 @@ fun LifeScreen(vm: AppViewModel) {
         "settings" -> LifeSettingsDialog { dialog = "" }
         "clock" -> ClockDialog { dialog = "" }
     }
-    if (LifeStore.preset == "naruto" && LifeStore.gameEnd != null) GameEndDialog()
+    LifeStore.lastResult?.let { msg ->
+        LaunchedEffect(msg) { delay(8000); if (LifeStore.lastResult == msg) LifeStore.lastResult = null }
+        AlertDialog(
+            onDismissRequest = { LifeStore.lastResult = null },
+            title = { Text("Fin de la partida") },
+            text = { Text(msg + "\n\nEl crono vuelve a empezar: tócalo cuando arranque la siguiente.") },
+            confirmButton = { TextButton(onClick = { LifeStore.lastResult = null }) { Text("Vale") } },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1084,7 +1105,10 @@ private fun PassBtn(pl: Int, modifier: Modifier) {
             .clickable { LifeStore.pass(pl) },
         contentAlignment = Alignment.Center,
     ) {
-        Text(if (on) "✓ J${pl + 1} pasa" else "J${pl + 1} · Pasar", color = if (on) Ink else Color.White,
+        val last = LifeStore.round >= LifeStore.MISSIONS
+        Text(
+            if (last) (if (on) "✓ J${pl + 1} terminó" else "J${pl + 1} · Terminar") else (if (on) "✓ J${pl + 1} pasa" else "J${pl + 1} · Pasar"),
+            color = if (on) Ink else Color.White,
             fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
     }
 }
