@@ -1,5 +1,8 @@
 package com.tcgscanner.app
 
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -380,12 +383,15 @@ fun CardTraderStockScreen(vm: AppViewModel) {
     }
 
     val stock = vm.ctStock
+    var showOrders by remember { mutableStateOf(false) }
+    if (showOrders) CtOrdersDialog(vm) { showOrders = false }
     Column(Modifier.fillMaxSize()) {
         TopBar(
             "CardTrader",
             subtitle = vm.ctAccount.ifBlank { null },
             onBack = { vm.back() },
             actions = {
+                TextButton(onClick = { showOrders = true }) { Text("📦 Pedidos", color = Amber) }
                 IconButton(enabled = !loading && progress == null, onClick = { load() }) { Icon(Icons.Default.Refresh, "Recargar") }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.Settings, "Ajustes") }
@@ -1250,4 +1256,175 @@ private fun CtPickDialog(vm: AppViewModel, row: UpItem, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
+}
+
+
+// ===================================================================== Pedidos
+
+private fun orderStateLabel(s: String) = when (s) {
+    "paid" -> "Pagado · por enviar"
+    "hub_pending" -> "Pendiente (Zero)"
+    "sent" -> "Enviado"
+    "arrived" -> "Recibido"
+    "done" -> "Completado"
+    "request_for_cancel" -> "Cancelación pedida"
+    "canceled" -> "Cancelado"
+    "lost" -> "Perdido"
+    else -> s
+}
+
+/** Pedidos de CardTrader como vendedor: ver las cartas de cada uno, ir marcándolas al prepararlo, poner seguimiento y enviarlo. */
+@Composable
+fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("ct_orders", android.content.Context.MODE_PRIVATE) }
+    val scope = rememberCoroutineScope()
+    var filter by remember { mutableStateOf("paid") }   // paid | sent | all
+    var orders by remember { mutableStateOf<List<CardTrader.Order>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var open by remember { mutableStateOf<Long?>(null) }
+    var tick by remember { mutableIntStateOf(0) }
+    val picked = remember { androidx.compose.runtime.mutableStateMapOf<Long, Boolean>() }
+    fun isPicked(id: Long) = picked[id] ?: prefs.getBoolean("p$id", false)
+    fun setPicked(id: Long, v: Boolean) { picked[id] = v; prefs.edit().putBoolean("p$id", v).apply() }
+    LaunchedEffect(filter, tick) {
+        orders = null; error = null
+        try {
+            orders = when (filter) {
+                "paid" -> CardTrader.orders(vm.ctToken, "paid") + CardTrader.orders(vm.ctToken, "hub_pending")
+                "sent" -> CardTrader.orders(vm.ctToken, "sent")
+                else -> CardTrader.orders(vm.ctToken, null)
+            }.distinctBy { it.id }.sortedByDescending { it.paidAt }
+        } catch (e: Exception) { error = e.message ?: "Error"; orders = emptyList() }
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            val act = ctx as? android.app.Activity
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val nav = act?.window?.decorView?.let { androidx.core.view.ViewCompat.getRootWindowInsets(it) }
+                ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            Column(Modifier.fillMaxSize().padding(
+                top = with(density) { (nav?.top ?: 0).toDp() } + 8.dp, bottom = with(density) { (nav?.bottom ?: 0).toDp() } + 8.dp,
+            )) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Cerrar") }
+                    Text("Mis pedidos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { tick++ }) { Icon(Icons.Default.Refresh, "Recargar") }
+                }
+                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("Por enviar", filter == "paid") { filter = "paid" }
+                    Chip("Enviados", filter == "sent") { filter = "sent" }
+                    Chip("Todos", filter == "all") { filter = "all" }
+                }
+                Pad(4)
+                error?.let { Text(it, color = Down, modifier = Modifier.padding(horizontal = 16.dp)) }
+                val list = orders
+                if (list == null) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Amber)
+                    Text("Cargando pedidos…", color = Muted, modifier = Modifier.padding(16.dp))
+                } else if (list.isEmpty() && error == null) {
+                    Text(if (filter == "paid") "No tienes pedidos por enviar. 🎉" else "No hay pedidos.", color = Muted, modifier = Modifier.padding(16.dp))
+                }
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                    items(list ?: emptyList(), key = { it.id }) { o ->
+                        val done = o.items.count { isPicked(it.id) }
+                        val expanded = open == o.id
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(Panel)
+                                .clickable { open = if (expanded) null else o.id }.padding(12.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${o.code.ifBlank { "#" + o.id }}" + (if (o.zero) "  · Zero" else ""), fontWeight = FontWeight.Bold)
+                                    Text(listOf(o.buyer, o.paidAt.take(10), orderStateLabel(o.state)).filter { it.isNotBlank() }.joinToString(" · "),
+                                        color = Muted, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(o.total, color = Amber, fontWeight = FontWeight.Bold)
+                                    Text("${o.items.sumOf { it.quantity }} cartas · $done/${o.items.size} ✓",
+                                        color = if (done == o.items.size && o.items.isNotEmpty()) Up else Muted, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            if (expanded) {
+                                Pad(8)
+                                if (o.zero && o.packing.isNotBlank()) Text("Nº de paquete (Zero): ${o.packing}", fontWeight = FontWeight.Bold, color = Amber)
+                                if (!o.zero && o.address.isNotBlank()) {
+                                    Text("Enviar a:", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                    Text(o.address, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (o.shipping.isNotBlank()) Text("Envío: ${o.shipping}" + (if (o.tracked) " (con seguimiento)" else "") +
+                                    (if (o.tracking.isNotBlank()) " · ${o.tracking}" else ""), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                Pad(6)
+                                Text("Toca cada carta cuando la tengas preparada:", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                o.items.forEach { it2 ->
+                                    val ok = isPicked(it2.id)
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(10.dp))
+                                            .background(if (ok) Up.copy(alpha = 0.18f) else Panel2).clickable { setPicked(it2.id, !ok) }.padding(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        val img = CardTrader.meta[it2.blueprintId]?.image?.ifBlank { null }
+                                            ?: it2.scryfallId.takeIf { it.length > 2 }?.let { "https://cards.scryfall.io/small/front/${it[0]}/${it[1]}/$it.jpg" }
+                                        AsyncImage(img, it2.name, contentScale = ContentScale.Crop,
+                                            modifier = Modifier.width(44.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp)).background(Panel))
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text("${it2.quantity}× ${it2.name}", fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                                textDecoration = if (ok) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                                            Text(listOf(it2.expansion, it2.props).filter { it.isNotBlank() }.joinToString(" · "),
+                                                color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                                            if (it2.description.isNotBlank()) Text(it2.description, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                        }
+                                        Text(it2.priceText, style = MaterialTheme.typography.labelMedium)
+                                        Checkbox(checked = ok, onCheckedChange = { v -> setPicked(it2.id, v) })
+                                    }
+                                }
+                                if (o.state == "paid" || o.state == "hub_pending") {
+                                    var tracking by remember(o.id) { mutableStateOf(o.tracking) }
+                                    var busy by remember(o.id) { mutableStateOf<String?>(null) }
+                                    var confirmShip by remember(o.id) { mutableStateOf(false) }
+                                    Pad(8)
+                                    OutlinedTextField(tracking, { tracking = it.trim() }, singleLine = true,
+                                        label = { Text(if (o.zero) "Código de seguimiento (obligatorio en Zero)" else "Código de seguimiento (opcional)") },
+                                        modifier = Modifier.fillMaxWidth())
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                                        OutlinedButton(enabled = busy == null && tracking.isNotBlank(), onClick = {
+                                            busy = "Guardando…"
+                                            scope.launch {
+                                                busy = try { CardTrader.setTracking(vm.ctToken, o.id, tracking); "✓ Seguimiento guardado" } catch (e: Exception) { e.message }
+                                                delay(1500); busy = null
+                                            }
+                                        }) { Text("Guardar seguimiento") }
+                                        Button(enabled = busy == null, onClick = { confirmShip = true },
+                                            colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Color.Black)) { Text("Marcar enviado") }
+                                    }
+                                    busy?.let { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall) }
+                                    if (confirmShip) AlertDialog(
+                                        onDismissRequest = { confirmShip = false },
+                                        title = { Text("¿Marcar como enviado?") },
+                                        text = { Text("Se avisará al comprador en CardTrader de que el pedido ${o.code} está enviado." +
+                                            (if (done < o.items.size) "\n\nOjo: has marcado $done de ${o.items.size} cartas como preparadas." else "")) },
+                                        confirmButton = { TextButton(onClick = {
+                                            confirmShip = false; busy = "Enviando…"
+                                            scope.launch {
+                                                try {
+                                                    if (tracking.isNotBlank() && tracking != o.tracking) CardTrader.setTracking(vm.ctToken, o.id, tracking)
+                                                    CardTrader.ship(vm.ctToken, o.id)
+                                                    busy = null; tick++
+                                                } catch (e: Exception) { busy = e.message ?: "Error" }
+                                            }
+                                        }) { Text("Enviado") } },
+                                        dismissButton = { TextButton(onClick = { confirmShip = false }) { Text("Cancelar") } },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

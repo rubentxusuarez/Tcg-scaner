@@ -108,6 +108,84 @@ object CardTrader {
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
+    // ------------------------------------------------------------------ Pedidos (como vendedor)
+
+    data class OrderItem(
+        val id: Long, val name: String, val expansion: String, val quantity: Int, val props: String,
+        val priceText: String, val blueprintId: Long, val scryfallId: String, val description: String,
+    )
+    data class Order(
+        val id: Long, val code: String, val state: String, val zero: Boolean, val buyer: String,
+        val paidAt: String, val sentAt: String, val total: String, val packing: String, val size: Int,
+        val address: String, val shipping: String, val tracking: String, val tracked: Boolean, val items: List<OrderItem>,
+    )
+
+    private fun money(x: Any?): String = when (x) {
+        is JSONObject -> x.optString("formatted").ifBlank {
+            val c = x.optLong("cents"); String.format(java.util.Locale("es", "ES"), "%.2f %s", c / 100.0, if (x.optString("currency") == "EUR" || x.optString("currency").isBlank()) "€" else x.optString("currency"))
+        }
+        is String -> x
+        else -> ""
+    }
+
+    private fun propsText(x: Any?): String {
+        val o = x as? JSONObject ?: return ""
+        val out = mutableListOf<String>()
+        for (k in o.keys()) {
+            val v = o.opt(k)
+            when {
+                v == null || v == JSONObject.NULL -> {}
+                v is Boolean -> if (v) out += k.substringAfter('_').replace('_', ' ').replaceFirstChar { it.uppercase() }
+                else -> out += v.toString().let { if (k.endsWith("language")) it.uppercase() else it }
+            }
+        }
+        return out.joinToString(" · ")
+    }
+
+    private fun orderOf(o: JSONObject): Order {
+        val addr = o.optJSONObject("order_shipping_address")
+        val ship = o.optJSONObject("order_shipping_method")
+        fun s(k: String) = o.optString(k).takeIf { it != "null" }.orEmpty()
+        return Order(
+            id = o.optLong("id"), code = s("code"), state = s("state"), zero = o.optBoolean("via_cardtrader_zero"),
+            buyer = o.optJSONObject("buyer")?.optString("username").orEmpty(),
+            paidAt = s("paid_at"), sentAt = s("sent_at"),
+            total = money(o.opt("seller_total")).ifBlank { s("formatted_total") },
+            packing = s("packing_number"), size = o.optInt("size"),
+            address = addr?.let { a ->
+                listOf(a.optString("name"), a.optString("street"), (a.optString("zip") + " " + a.optString("city")).trim(),
+                    a.optString("state_or_province"), a.optString("country"), a.optString("note"))
+                    .filter { it.isNotBlank() && it != "null" }.joinToString("\n")
+            }.orEmpty(),
+            shipping = ship?.optString("name").orEmpty().takeIf { it != "null" }.orEmpty(),
+            tracking = ship?.optString("tracking_code").orEmpty().takeIf { it != "null" }.orEmpty(),
+            tracked = ship?.optBoolean("tracked") == true,
+            items = o.optJSONArray("order_items").objs().map { i ->
+                OrderItem(
+                    id = i.optLong("id"), name = i.optString("name"), expansion = i.optString("expansion").takeIf { it != "null" }.orEmpty(),
+                    quantity = i.optInt("quantity", 1), props = propsText(i.opt("properties")),
+                    priceText = i.optString("formatted_price").takeIf { it.isNotBlank() && it != "null" } ?: money(i.opt("seller_price")),
+                    blueprintId = i.optLong("blueprint_id"), scryfallId = i.optString("scryfall_id").takeIf { it != "null" }.orEmpty(),
+                    description = i.optString("description").takeIf { it != "null" }.orEmpty(),
+                )
+            },
+        )
+    }
+
+    /** Pedidos en los que eres el vendedor, los más recientes primero. state = null para todos. */
+    suspend fun orders(token: String, state: String?, page: Int = 1): List<Order> = io {
+        val q = "/orders?order_as=seller&sort=date.desc&limit=50&page=$page" + (state?.let { "&state=$it" } ?: "")
+        (call(token, "GET", q) as? JSONArray).objs().map { orderOf(it) }
+    }
+
+    suspend fun setTracking(token: String, id: Long, code: String) = io {
+        call(token, "PUT", "/orders/$id/tracking_code", JSONObject().put("tracking_code", code)); Unit
+    }
+
+    suspend fun ship(token: String, id: Long): Order? = io {
+        (call(token, "PUT", "/orders/$id/ship") as? JSONObject)?.let { orderOf(it) }
+    }
+
     private fun JSONArray?.objs(): List<JSONObject> =
         if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
