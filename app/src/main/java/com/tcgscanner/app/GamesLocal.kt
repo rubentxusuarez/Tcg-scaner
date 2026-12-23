@@ -122,6 +122,11 @@ object GamesLocal {
                         tmp.writeText(arr.toString())
                         f.delete(); tmp.renameTo(f)
                         downloaded += cards.size
+                    } else {
+                        // La API no da cartas de esta edición: se apunta en el registro y se guarda vacía para que no
+                        // quede siempre como «falta» (se vuelve a intentar al actualizar si es de las dos más nuevas)
+                        AppLog.i("juegos", "${g.short}: ${set.name} (${set.code}) sin cartas en la API")
+                        if (!f.exists()) f.writeText("[]")
                     }
                     Thread.sleep(120)
                 }

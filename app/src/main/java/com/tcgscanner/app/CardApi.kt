@@ -416,8 +416,7 @@ object CardApi {
     private fun onePieceSetCards(code: String): List<Card> {
         val kind = code.substringBefore(':')
         val id = code.substringAfter(':')
-        if (kind == "promo") return (getJson("https://optcgapi.com/api/allPromoCards/") as? JSONArray).objects()
-            .map { onePieceCard(it) }.distinctBy { it.key }
+        if (kind == "promo") return onePiecePromos()
             // «P» = P-001…; «UP» = las que empiezan por UP; el resto de promos raras van con las P
             .filter { c -> if (id == "UP") c.number.startsWith("UP", true) else !c.number.startsWith("UP", true) }
             .sortedBy { it.number }
@@ -425,6 +424,35 @@ object CardApi {
         return (getJson("https://optcgapi.com/api/$ep/${enc(id)}/") as? JSONArray).objects()
             .map { onePieceCard(it) }
             .sortedBy { it.number }
+    }
+
+    /** Todas las promos. Si la lista completa de la API falla, se piden una a una (P-001, P-002…) hasta que dejan de existir. */
+    private var promoCache: List<Card>? = null
+    private fun onePiecePromos(): List<Card> {
+        promoCache?.let { return it }
+        var all = runCatching {
+            (getJson("https://optcgapi.com/api/allPromoCards/") as? JSONArray).objects().map { onePieceCard(it) }
+        }.getOrDefault(emptyList())
+        if (all.isEmpty()) {
+            AppLog.i("juegos", "One Piece: la lista de promos no responde, se piden una a una")
+            val out = mutableListOf<Card>()
+            for (prefix in listOf("P-", "UP-", "UP01-")) {
+                var misses = 0
+                var n = 1
+                while (n <= 400 && misses < (if (prefix == "P-") 6 else 3)) {
+                    val code = prefix + n.toString().padStart(3, '0')
+                    val got = runCatching {
+                        (getJson("https://optcgapi.com/api/promos/card/${enc(code)}/") as? JSONArray).objects().map { onePieceCard(it) }
+                    }.getOrDefault(emptyList())
+                    if (got.isEmpty()) misses++ else { misses = 0; out += got }
+                    n++
+                    Thread.sleep(60)
+                }
+            }
+            all = out
+            AppLog.i("juegos", "One Piece: ${out.size} promos encontradas una a una")
+        }
+        return all.distinctBy { it.key }.also { if (it.isNotEmpty()) promoCache = it }
     }
 
     private fun onePieceByCode(code: String): List<Card> {
