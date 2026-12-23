@@ -233,6 +233,9 @@ object CardApi {
         "oldschool" to "Old School", "predh" to "PreDH", "gladiator" to "Gladiator", "future" to "Future",
     )
 
+    private val MTG_SKIP_TYPES = setOf(
+        "token", "memorabilia", "alchemy", "minigame", "treasure_chest", "vanguard", "promo",
+    )
     private val MTG_SET_TYPES = setOf(
         "core", "expansion", "masters", "draft_innovation", "commander", "starter", "funny",
         "duel_deck", "from_the_vault", "premium_deck", "spellbook", "arsenal", "box", "planechase", "archenemy",
@@ -247,7 +250,9 @@ object CardApi {
     private fun mtgSets(): List<SetInfo> {
         val o = getJson("https://api.scryfall.com/sets") as? JSONObject ?: return emptyList()
         return o.optJSONArray("data").objects()
-            .filter { !it.optBoolean("digital") && it.optString("set_type") in MTG_SET_TYPES && it.optInt("card_count") > 0 }
+            // Se quitan solo los tipos que no son ediciones de cartas (fichas, promos sueltas, digitales…):
+            // así salen también los tipos nuevos que Scryfall vaya añadiendo
+            .filter { !it.optBoolean("digital") && it.optString("set_type") !in MTG_SKIP_TYPES && it.optInt("card_count") > 0 }
             .sortedByDescending { it.optString("released_at") }
             .map {
                 SetInfo(
@@ -385,13 +390,18 @@ object CardApi {
             val name = it.optStringOrNull("structure_deck_name") ?: it.optStringOrNull("deck_name") ?: it.optString("set_name")
             SetInfo(Game.ONE_PIECE, "deck:$id", "$name ($id)")
         }
-        // Las más nuevas primero (OP-12 antes que OP-01)
-        return sets.sortedByDescending { it.code } + decks.sortedByDescending { it.code }
+        // Más nuevas primero, mezclando OP, EB y PRB por su número (OP-18, EB-05, OP-17…), luego barajas ST y las promos
+        fun num(c: String) = Regex("""(\d+)""").find(c.substringAfter(':'))?.value?.toIntOrNull() ?: 0
+        val boosters = sets.sortedWith(compareByDescending<SetInfo> { num(it.code) }.thenBy { it.code })
+        val promos = SetInfo(Game.ONE_PIECE, "promo:P", "Promos (P)")
+        return boosters + decks.sortedByDescending { num(it.code) } + promos
     }
 
     private fun onePieceSetCards(code: String): List<Card> {
         val kind = code.substringBefore(':')
         val id = code.substringAfter(':')
+        if (kind == "promo") return (getJson("https://optcgapi.com/api/allPromoCards/") as? JSONArray).objects()
+            .map { onePieceCard(it) }.distinctBy { it.key }.sortedBy { it.number }
         val ep = if (kind == "deck") "decks" else "sets"
         return (getJson("https://optcgapi.com/api/$ep/${enc(id)}/") as? JSONArray).objects()
             .map { onePieceCard(it) }

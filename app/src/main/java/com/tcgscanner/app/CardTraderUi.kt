@@ -1070,13 +1070,21 @@ fun CtUploadDialog(
                 fatal?.let { Text(it, color = Down) }
                 summary?.let { Text(it, color = Up, fontWeight = FontWeight.Bold) }
                 val selectable = rows.filter { it.state == "ready" }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Tres botones del mismo ancho: el texto se ajusta para que quepan en cualquier móvil
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val all = selectable.isNotEmpty() && selectable.all { it.include }
-                    TextButton(enabled = !uploading && selectable.isNotEmpty(), onClick = { selectable.forEach { it.include = !all } }) {
-                        Text(if (all) "Desmarcar todo" else "Marcar todo", maxLines = 1, softWrap = false)
+                    val pad = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
+                    TextButton(enabled = !uploading && selectable.isNotEmpty(), onClick = { selectable.forEach { it.include = !all } },
+                        contentPadding = pad, modifier = Modifier.weight(1.2f)) {
+                        Text(if (all) "Desmarcar todo" else "Marcar todo", maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            style = MaterialTheme.typography.labelLarge)
                     }
-                    TextButton(enabled = !uploading && readyCount > 0, onClick = { autoprice() }) { Text("Autoprecio", maxLines = 1, softWrap = false) }
-                    TextButton(enabled = !uploading, onClick = { vm.showCtAuto = true }) { Text("Ajustes", maxLines = 1, softWrap = false) }
+                    TextButton(enabled = !uploading && readyCount > 0, onClick = { autoprice() }, contentPadding = pad, modifier = Modifier.weight(1f)) {
+                        Text("Autoprecio", maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                    }
+                    TextButton(enabled = !uploading, onClick = { vm.showCtAuto = true }, contentPadding = pad, modifier = Modifier.weight(0.9f)) {
+                        Text("Ajustes", maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                    }
                 }
                 autoMsg?.let { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall) }
                 if (rows.isEmpty()) Text("No quedan cartas por subir.", color = Muted)

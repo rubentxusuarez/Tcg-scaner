@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -747,7 +748,15 @@ private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave:
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 12.dp)) {
+            // Hueco de la barra de navegación del móvil: algunos móviles no se lo pasan a la ventana del diálogo,
+            // así que se mira también en la ventana de la app y se usa el mayor
+            val act = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val navApp = act?.window?.decorView?.let { androidx.core.view.ViewCompat.getRootWindowInsets(it) }
+                ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+            val navHere = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(density)
+            val navDp = with(density) { maxOf(navApp, navHere).toDp() }
+            Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 12.dp, bottom = navDp + 12.dp)) {
                 val pend = vm.pending.toList()
                 val tileW = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.84f).dp
                 Text(
