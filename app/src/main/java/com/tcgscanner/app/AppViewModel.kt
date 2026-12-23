@@ -845,6 +845,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     /** Copia las cartas del mazo a una colección o lista (un solo guardado). Devuelve cuántas cartas. */
+    /** Añade varias cartas (1 de cada) a una colección o lista. */
+    fun addCardsToBinder(cards: List<Card>, binderId: String, foil: Boolean, language: String, condition: String): Int {
+        if (isLocked(binderId)) return 0
+        for (c in cards) {
+            val entry = CollectionEntry(c, 1, foil, System.currentTimeMillis(), binderId, c.price, language, condition)
+            val idx = collection.indexOfFirst { it.id == entry.id }
+            if (idx >= 0) collection[idx] = collection[idx].copy(quantity = collection[idx].quantity + 1)
+            else collection.add(0, entry)
+        }
+        save()
+        return cards.size
+    }
+
     fun deckToBinder(d: Deck, binderId: String, includeSide: Boolean): Int {
         val rows = deckEntries(d, includeSide, binderId)
         for (e in rows) {

@@ -1,6 +1,8 @@
 package com.tcgscanner.app
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -162,7 +164,10 @@ fun SearchScreen(vm: AppViewModel) {
 
 /** Cuadrícula de cartas (3 columnas) que abre la ficha al pulsar. */
 @Composable
-fun CardGrid(cards: List<Card>, vm: AppViewModel, header: (@Composable () -> Unit)? = null) {
+fun CardGrid(
+    cards: List<Card>, vm: AppViewModel, header: (@Composable () -> Unit)? = null,
+    selected: Set<String>? = null, onToggle: ((Card) -> Unit)? = null,
+) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         contentPadding = PaddingValues(10.dp),
@@ -170,7 +175,8 @@ fun CardGrid(cards: List<Card>, vm: AppViewModel, header: (@Composable () -> Uni
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
         itemsIndexed(cards, key = { i, c -> c.key + "#" + i }) { _, c ->
-            CardTile(c, quantity = vm.ownedCount(c)) { vm.open(Route.CardDetail(c)) }
+            if (selected != null && onToggle != null) CardTile(c, quantity = vm.ownedCount(c), selected = c.key in selected) { onToggle(c) }
+            else CardTile(c, quantity = vm.ownedCount(c), onLongClick = onToggle?.let { t -> { t(c) } }) { vm.open(Route.CardDetail(c)) }
         }
     }
 }
@@ -182,6 +188,11 @@ fun SetCardsScreen(vm: AppViewModel, set: SetInfo) {
     var cards by remember { mutableStateOf<List<Card>?>(vm.setCardsCache[set.game.name + set.code]) }
     var filter by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf(SetSort.NUMBER) }
+    // Selección de varias cartas para añadirlas de golpe a una colección o lista
+    var picking by remember { mutableStateOf(false) }
+    val sel = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    var addDialog by remember { mutableStateOf(false) }
+    var addedMsg by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(set) {
         if (cards == null) {
             val loaded = CardApi.setCards(set)
@@ -195,8 +206,19 @@ fun SetCardsScreen(vm: AppViewModel, set: SetInfo) {
             set.name,
             subtitle = listOfNotNull(cards?.let { "${it.size} cartas" }, set.released.ifBlank { null }).joinToString("   "),
             onBack = { vm.back() },
+            actions = {
+                TextButton(onClick = { picking = !picking; if (!picking) sel.clear() }) {
+                    Text(if (picking) "Cancelar" else "Seleccionar", color = Amber)
+                }
+            },
         )
         SearchBox(filter, { filter = it }, "Buscar cartas")
+        if (picking) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (sel.isEmpty()) "Toca las cartas que quieras añadir" else "${sel.size} seleccionadas",
+                color = Amber, modifier = Modifier.weight(1f))
+            androidx.compose.material3.Button(enabled = sel.isNotEmpty(), onClick = { addDialog = true }) { Text("Añadir a…") }
+        }
+        addedMsg?.let { Text(it, color = Up, modifier = Modifier.padding(horizontal = 12.dp)) }
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Ordenar:", color = Muted, style = MaterialTheme.typography.bodySmall)
             SetSort.entries.forEach { s ->
@@ -217,8 +239,70 @@ fun SetCardsScreen(vm: AppViewModel, set: SetInfo) {
                     SetSort.PRICE -> filtered.sortedByDescending { it.price ?: it.foilPrice ?: 0.0 }
                     SetSort.NAME -> filtered.sortedBy { it.name }
                 }
-                CardGrid(sorted, vm)
+                CardGrid(sorted, vm, selected = if (picking) sel.toSet() else null,
+                    onToggle = { c -> picking = true; if (c.key in sel) sel.remove(c.key) else sel.add(c.key) })
+                if (addDialog) AddManyDialog(vm, set.game, list.filter { it.key in sel }, onDismiss = { addDialog = false }) { n, where ->
+                    addDialog = false; picking = false; sel.clear(); addedMsg = "✓ $n cartas añadidas a «$where»"
+                }
             }
         }
     }
+}
+
+
+/** Elegir colección o lista (o crear una) para añadir varias cartas de una edición. */
+@Composable
+private fun AddManyDialog(vm: AppViewModel, game: Game, cards: List<Card>, onDismiss: () -> Unit, onDone: (Int, String) -> Unit) {
+    var isList by remember { mutableStateOf(false) }
+    val options = if (isList) vm.listsFor(game) else vm.collectionsFor(game).filter { !vm.isLocked(it.id) }
+    var target by remember(isList) { mutableStateOf(options.firstOrNull()?.id ?: "__new") }
+    var newName by remember { mutableStateOf("") }
+    var foil by remember { mutableStateOf(false) }
+    var lang by remember { mutableStateOf(vm.lastLanguage(game)) }
+    var langMenu by remember { mutableStateOf(false) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Añadir ${cards.size} cartas") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    androidx.compose.material3.FilterChip(!isList, { isList = false }, { Text("Colección") })
+                    androidx.compose.material3.FilterChip(isList, { isList = true }, { Text("Lista") })
+                }
+                options.forEach { b ->
+                    Row(Modifier.fillMaxWidth().clickable { target = b.id }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(target == b.id, { target = b.id })
+                        Text(b.name)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().clickable { target = "__new" }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.RadioButton(target == "__new", { target = "__new" })
+                    Text(if (isList) "Nueva lista" else "Nueva colección")
+                }
+                if (target == "__new") androidx.compose.material3.OutlinedTextField(newName, { newName = it }, singleLine = true,
+                    label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(foil, { foil = it }); Text("Foil")
+                    Spacer(Modifier.width(12.dp))
+                    Box {
+                        TextButton(onClick = { langMenu = true }) { Text("Idioma: " + languageLabel(lang) + " ▾") }
+                        androidx.compose.material3.DropdownMenu(langMenu, { langMenu = false }) {
+                            languagesFor(game).forEach { (code, label) ->
+                                androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { lang = code; langMenu = false })
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = target != "__new" || newName.isNotBlank(), onClick = {
+                val b = if (target == "__new") vm.addBinder(newName.trim(), isList, game) else null
+                val id = b?.id ?: target
+                val name = b?.name ?: options.firstOrNull { it.id == id }?.name.orEmpty()
+                onDone(vm.addCardsToBinder(cards, id, foil, lang, vm.lastCondition()), name)
+            }) { Text("Añadir") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
 }

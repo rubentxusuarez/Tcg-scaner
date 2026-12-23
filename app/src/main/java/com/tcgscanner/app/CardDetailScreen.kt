@@ -1,5 +1,6 @@
 package com.tcgscanner.app
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import android.content.Intent
@@ -144,6 +145,42 @@ fun CardDetailScreen(vm: AppViewModel, card: Card, fromEntry: CollectionEntry?) 
                     OutlinedButton(onClick = {
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                     }) { Text("Web") }
+                }
+            }
+            // Ver la edición completa de esta carta, para añadir más cartas de ella a listas o colecciones
+            if (card.setCode.isNotBlank() || card.setName.isNotBlank()) {
+                val setScope = androidx.compose.runtime.rememberCoroutineScope()
+                var finding by remember(card.key) { mutableStateOf(false) }
+                OutlinedButton(
+                    enabled = !finding,
+                    onClick = {
+                        finding = true
+                        setScope.launch {
+                            val code = card.setCode
+                            val sets = runCatching { CardApi.sets(card.game) }.getOrDefault(emptyList())
+                            val promo = card.game == Game.ONE_PIECE && (card.number.startsWith("P-", true) || card.number.startsWith("UP", true))
+                            val found = when {
+                                promo -> sets.firstOrNull { it.code == (if (card.number.startsWith("UP", true)) "promo:UP" else "promo:P") }
+                                else -> sets.firstOrNull { it.code.substringAfter(':').equals(code, true) }
+                                    ?: sets.firstOrNull { it.name.equals(card.setName, true) }
+                            }
+                            val set = found ?: SetInfo(
+                                card.game,
+                                when (card.game) {
+                                    Game.MTG -> code.lowercase()
+                                    Game.ONE_PIECE -> (if (code.startsWith("ST", true)) "deck:" else "set:") + code
+                                    else -> code
+                                },
+                                card.setName.ifBlank { code.uppercase() },
+                            )
+                            finding = false
+                            vm.open(Route.SetCards(set))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                ) {
+                    Text(if (finding) "Buscando la edición…" else "📦 Ver la edición: ${card.setName.ifBlank { card.setCode.uppercase() }}",
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
             // Idiomas en los que se imprimió esta misma versión (debajo de Añadir / A un mazo / Web)
