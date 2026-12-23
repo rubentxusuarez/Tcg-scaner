@@ -156,7 +156,7 @@ object CardApi {
 
     suspend fun setCards(set: SetInfo): List<Card> = io(emptyList()) {
         cm(when (set.game) {
-            Game.MTG -> mtgPaged("https://api.scryfall.com/cards/search?q=${enc("e:" + set.code)}&unique=prints&order=set", 10)
+            Game.MTG -> mtgPaged("https://api.scryfall.com/cards/search?q=${enc("e:" + set.code)}&unique=prints&order=set", 25)
             Game.ONE_PIECE -> onePieceSetCards(set.code)
             Game.LORCANA -> (getJson("https://api.lorcast.com/v0/sets/${enc(set.code)}/cards") as? JSONArray)
                 .objects().map { lorcanaCard(it) }
