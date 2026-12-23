@@ -165,6 +165,18 @@ object CardApi {
         })
     }
 
+    /** Cartas concretas de una edición de Magic por número (p. ej. las de un drop de Secret Lair). Primero la base local. */
+    suspend fun mtgByNumbers(set: String, numbers: Collection<String>): List<Card> = io(emptyList()) {
+        val out = mutableListOf<Card>()
+        val missing = mutableListOf<String>()
+        for (n in numbers) MtgLocal.byCode(set, n)?.let { out += it } ?: missing.add(n)
+        for (chunk in missing.chunked(30)) {
+            val q = "set:${set.lowercase()} (" + chunk.joinToString(" or ") { "cn:\"$it\"" } + ")"
+            out += mtgPaged("https://api.scryfall.com/cards/search?q=${enc(q)}&unique=prints&order=set", 3)
+        }
+        cm(out.distinctBy { it.key })
+    }
+
     /** Todas las impresiones/versiones de la misma carta. */
     suspend fun versions(card: Card): List<Card> = io(listOf(card)) {
         val name = card.oracleName.ifBlank { card.name }

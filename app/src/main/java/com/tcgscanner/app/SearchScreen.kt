@@ -247,7 +247,18 @@ fun SetCardsScreen(vm: AppViewModel, set: SetInfo, startDrop: String? = null) {
             else -> {
                 val f = filter.trim().lowercase()
                 val dropNums = drop?.let { d -> SecretLair.drops.orEmpty().firstOrNull { it.name == d && it.set.equals(set.code, true) }?.numbers }
-                val inDrop = if (dropNums == null) list else list.filter { it.number in dropNums }
+                // La edición SLD es enorme y no se cargan todas sus cartas: las del drop se piden aparte
+                var dropCards by remember(drop, dropNums) { mutableStateOf<List<Card>?>(null) }
+                LaunchedEffect(drop, dropNums) {
+                    dropCards = null
+                    if (dropNums != null) {
+                        val have = list.filter { it.number in dropNums }
+                        val rest = dropNums - have.map { it.number }.toSet()
+                        dropCards = have + (if (rest.isEmpty()) emptyList() else CardApi.mtgByNumbers(set.code, rest))
+                    }
+                }
+                if (dropNums != null && dropCards == null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Amber)
+                val inDrop = if (dropNums == null) list else dropCards.orEmpty()
                 val filtered = if (f.isEmpty()) inDrop else inDrop.filter { f in it.name.lowercase() || f in it.typeLine.lowercase() }
                 val sorted = when (sort) {
                     SetSort.NUMBER -> filtered.sortedWith(
