@@ -1341,8 +1341,6 @@ fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 val list = orders?.filter { it.zero == (kind == "zero") }?.let { l ->
                     if (kind == "zero") l.sortedWith(compareBy<CardTrader.Order> { packNum(it) }.thenBy { it.paidAt }) else l.sortedByDescending { it.paidAt }
                 }
-                if (kind == "zero" && !list.isNullOrEmpty()) Text("En el orden de CardTrader Zero (nº de paquete). Prepáralos y envíalos así.",
-                    color = Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 16.dp))
                 if (list == null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Amber)
                     Text("Cargando pedidos…", color = Muted, modifier = Modifier.padding(16.dp))
@@ -1353,7 +1351,7 @@ fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
                     // CardTrader Zero: un envío por día con todas las cartas juntas, como en la web
                     if (kind == "zero") {
-                        val days = (list ?: emptyList()).groupBy { it.paidAt.take(10) }.toSortedMap(compareByDescending { it })
+                        val days = (list ?: emptyList()).groupBy { CardTrader.localDay(it.paidAt) }.toSortedMap(compareByDescending { it })
                         items(days.keys.toList(), key = { "day$it" }) { day ->
                             ZeroDay(vm, day, days[day].orEmpty(), ::isPicked, ::setPicked) { tick++ }
                         }

@@ -147,7 +147,10 @@ object CardTrader {
         return Order(
             id = o.optLong("id"), code = s("code"), state = s("state"), zero = o.optBoolean("via_cardtrader_zero"),
             buyer = o.optJSONObject("buyer")?.optString("username").orEmpty(),
-            paidAt = s("paid_at"), sentAt = s("sent_at"),
+            // Zero pendiente no trae paid_at: se usa la fecha de creación (del pedido o de su primera carta)
+            paidAt = s("paid_at").ifBlank { s("created_at") }.ifBlank {
+                o.optJSONArray("order_items").objs().map { it.optString("created_at") }.filter { it.isNotBlank() && it != "null" }.minOrNull().orEmpty()
+            }, sentAt = s("sent_at"),
             total = money(o.opt("seller_total")).ifBlank { s("formatted_total") },
             packing = s("packing_number"), size = o.optInt("size"),
             address = addr?.let { a ->
@@ -176,10 +179,22 @@ object CardTrader {
     }
 
     /** Pedidos en los que eres el vendedor, los más recientes primero. state = null para todos. */
-    suspend fun orders(token: String, state: String?, page: Int = 1): List<Order> = io {
-        val q = "/orders?order_as=seller&sort=date.desc&limit=50&page=$page" + (state?.let { "&state=$it" } ?: "")
-        (call(token, "GET", q) as? JSONArray).objs().map { orderOf(it) }
+    suspend fun orders(token: String, state: String?, maxPages: Int = 10): List<Order> = io {
+        // Se piden todas las páginas (100 por página) hasta que no quedan más
+        val out = mutableListOf<Order>()
+        for (page in 1..maxPages) {
+            val q = "/orders?order_as=seller&sort=date.desc&limit=100&page=$page" + (state?.let { "&state=$it" } ?: "")
+            val got = (call(token, "GET", q) as? JSONArray).objs().map { orderOf(it) }
+            out += got
+            if (got.size < 100) break
+        }
+        out
     }
+
+    /** Día local (aaaa-mm-dd) de una fecha ISO de CardTrader (viene en UTC). */
+    fun localDay(iso: String): String = runCatching {
+        java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+    }.getOrElse { iso.take(10) }
 
     suspend fun setTracking(token: String, id: Long, code: String) = io {
         call(token, "PUT", "/orders/$id/tracking_code", JSONObject().put("tracking_code", code)); Unit
