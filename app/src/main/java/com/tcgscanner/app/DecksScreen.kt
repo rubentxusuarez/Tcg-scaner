@@ -416,16 +416,22 @@ private fun PreconPickerDialog(vm: AppViewModel, onBack: () -> Unit, onDone: () 
     var colors by remember { mutableStateOf(setOf<Char>()) }
     var exact by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf<String?>(null) }
+    var setNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         decks = runCatching { PreconDecks.list() }.getOrDefault(emptyList())
             .filter { it.type.contains("Commander", true) }.sortedByDescending { it.date }
         meta = PreconDecks.meta()
+        // Nombre de la edición (p. ej. ECC → «Lorwyn Eclipsed Commander») para poder buscar por él
+        setNames = runCatching { CardApi.sets(Game.MTG) }.getOrDefault(emptyList()).associate { it.code.lowercase() to it.name }
     }
     fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
     val shown = (decks ?: emptyList()).filter { d ->
         val m = meta[d.fileName]
         val q = norm(query.trim())
-        val textOk = q.isEmpty() || norm(d.name).contains(q) || norm(d.code).contains(q) ||
+        val setName = norm(setNames[d.code.lowercase()].orEmpty())
+        // Cada palabra buscada tiene que aparecer en el nombre del mazo, la edición o el comandante
+        val hay = norm(d.name) + " " + norm(d.code) + " " + setName + " " + (m?.commanders?.joinToString(" ") { norm(it) } ?: "")
+        val textOk = q.isEmpty() || q.split(" ").filter { it.isNotBlank() }.all { hay.contains(it) } ||
             (m?.commanders?.any { norm(it).contains(q) } == true)
         val colOk = colors.isEmpty() || (m != null && (if (exact) m.colors.toSet() == colors else m.colors.toSet().containsAll(colors)))
         textOk && colOk
@@ -492,7 +498,7 @@ private fun PreconPickerDialog(vm: AppViewModel, onBack: () -> Unit, onDone: () 
                                                 .clip(androidx.compose.foundation.shape.CircleShape).background(col))
                                         }
                                     }
-                                    Text(listOfNotNull(d.code.uppercase().ifBlank { null }, d.date.take(4).ifBlank { null },
+                                    Text(listOfNotNull(d.code.uppercase().ifBlank { null }, setNames[d.code.lowercase()], d.date.take(4).ifBlank { null },
                                         m?.commanders?.joinToString(" + ")).joinToString(" · "),
                                         color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
