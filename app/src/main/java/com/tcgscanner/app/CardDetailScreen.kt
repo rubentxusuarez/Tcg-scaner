@@ -147,6 +147,16 @@ fun CardDetailScreen(vm: AppViewModel, card: Card, fromEntry: CollectionEntry?) 
                     }) { Text("Web") }
                 }
             }
+            // Secret Lair: a qué drop pertenece (Scryfall no lo dice) y botón para ver solo ese drop
+            if (card.game == Game.MTG && SecretLair.isSecretLair(card.setCode)) {
+                LaunchedEffect(Unit) { SecretLair.load() }
+                SecretLair.dropsOf(card.setCode, card.number).forEach { d ->
+                    OutlinedButton(
+                        onClick = { vm.open(Route.SetCards(SetInfo(Game.MTG, card.setCode.lowercase(), card.setName), d.name)) },
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                    ) { Text("🗝 Drop: ${SecretLair.short(d.name)}", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                }
+            }
             // Ver la edición completa de esta carta, para añadir más cartas de ella a listas o colecciones
             if (card.setCode.isNotBlank() || card.setName.isNotBlank()) {
                 val setScope = androidx.compose.runtime.rememberCoroutineScope()

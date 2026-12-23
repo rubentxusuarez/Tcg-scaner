@@ -443,6 +443,7 @@ fun CardBaseDialog(vm: AppViewModel, onDismiss: () -> Unit) {
 private val HELP: List<Pair<String, String>> = listOf(
     "Moverte por la app" to
         "Abajo tienes las pestañas: Inicio, Buscar, Colección, Mazos, Partida y Escanear. Cada pestaña tiene un color de maná de Magic.\n\n" +
+        "Secret Lair: Scryfall junta todos los drops en una sola edición; la app los separa (lista diaria sacada de MTGJSON). En la edición «Secret Lair Drop» sale «Drop: Todos ▾» para elegir un drop con buscador y ver solo sus cartas. En la ficha de una carta de Secret Lair sale «🗝 Drop: …» para abrir directamente ese drop.\n\n" +
         "Ficha de una carta: «📦 Ver la edición» abre todas las cartas de su edición. Ahí «Seleccionar» (o dejar pulsada una carta) permite marcar varias y «Añadir a…» las mete de golpe en una colección o lista (o en una nueva), con foil e idioma.\n\n" +
         "Ficha de una carta de Magic: debajo de Añadir / A un mazo / Web salen los idiomas en los que se imprimió esa misma versión (EN, ES, FR, DE, JA…), sin abrir la web.\n\n" +
         "Inicio: eliges el juego, ves las ediciones y el valor de tu colección. La parte de arriba se queda fija y debajo se desplaza la lista: añadidas recientemente, tus mazos y las ediciones en vertical (con su código completo, fecha y número de cartas). La lupa amarilla junto a «Ediciones de…» abre un buscador: escribe parte del nombre o el código (p. ej. «dominance», «OP-12», «EB02», «lorwyn»). La ruedita ⚙ (arriba a la derecha) guarda los ajustes de toda la app.",

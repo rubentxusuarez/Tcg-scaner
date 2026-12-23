@@ -126,7 +126,7 @@ fun App(vm: AppViewModel = viewModel()) {
                     Tab.SCAN -> ScanScreen(vm)
                 }
                 is Route.CardDetail -> CardDetailScreen(vm, top.card, top.entry)
-                is Route.SetCards -> SetCardsScreen(vm, top.set)
+                is Route.SetCards -> SetCardsScreen(vm, top.set, top.drop)
                 is Route.BinderView -> BinderScreen(vm, top.binderId)
                 is Route.DeckView -> DeckScreen(vm, top.deckId)
                 is Route.CtStock -> CardTraderStockScreen(vm)

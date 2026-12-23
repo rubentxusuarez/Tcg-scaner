@@ -25,7 +25,7 @@ import java.util.UUID
 /** Pantallas que se apilan encima de las pestañas. */
 sealed class Route {
     data class CardDetail(val card: Card, val entry: CollectionEntry? = null) : Route()
-    data class SetCards(val set: SetInfo) : Route()
+    data class SetCards(val set: SetInfo, val drop: String? = null) : Route()
     data class BinderView(val binderId: String?) : Route()   // null = toda la colección
     data class DeckView(val deckId: String) : Route()
     object CtStock : Route()

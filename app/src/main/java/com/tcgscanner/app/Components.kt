@@ -87,6 +87,7 @@ class TcgApp : Application(), ImageLoaderFactory {
         safe("base de juegos") { GamesLocal.init(this) }
         safe("personalizar") { Look.init(this) }
         safe("partida") { LifeStore.init(this) }
+        safe("secret lair") { SecretLair.init(this) }
         safe("historial de subidas") { CtUploadHistory.init(this) }
         safe("mazos precon") { PreconDecks.init(this) }
         safe("copia de GitHub") { Mirror.init(this) }

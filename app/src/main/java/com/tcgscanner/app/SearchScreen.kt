@@ -1,6 +1,8 @@
 package com.tcgscanner.app
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -184,7 +186,12 @@ fun CardGrid(
 enum class SetSort(val label: String) { NUMBER("Número"), PRICE("Precio"), NAME("Nombre") }
 
 @Composable
-fun SetCardsScreen(vm: AppViewModel, set: SetInfo) {
+fun SetCardsScreen(vm: AppViewModel, set: SetInfo, startDrop: String? = null) {
+    // Secret Lair: elegir el drop (Scryfall los junta todos en una edición)
+    val sl = set.game == Game.MTG && SecretLair.isSecretLair(set.code)
+    var drop by remember { mutableStateOf(startDrop) }
+    var dropPicker by remember { mutableStateOf(false) }
+    if (sl) LaunchedEffect(Unit) { SecretLair.load() }
     var cards by remember { mutableStateOf<List<Card>?>(vm.setCardsCache[set.game.name + set.code]) }
     var filter by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf(SetSort.NUMBER) }
@@ -213,6 +220,14 @@ fun SetCardsScreen(vm: AppViewModel, set: SetInfo) {
             },
         )
         SearchBox(filter, { filter = it }, "Buscar cartas")
+        if (sl) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.OutlinedButton(onClick = { dropPicker = true }, modifier = Modifier.weight(1f)) {
+                Text("Drop: " + (drop?.let { SecretLair.short(it) } ?: "Todos") + " ▾", maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            if (drop != null) TextButton(onClick = { drop = null }) { Text("Todos") }
+        }
+        if (sl && dropPicker) DropPickerDialog(set.code, drop, { drop = it; dropPicker = false }) { dropPicker = false }
         if (picking) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (sel.isEmpty()) "Toca las cartas que quieras añadir" else "${sel.size} seleccionadas",
                 color = Amber, modifier = Modifier.weight(1f))
@@ -231,7 +246,9 @@ fun SetCardsScreen(vm: AppViewModel, set: SetInfo) {
             list.isEmpty() -> EmptyState("No se han podido cargar las cartas de esta edición.")
             else -> {
                 val f = filter.trim().lowercase()
-                val filtered = if (f.isEmpty()) list else list.filter { f in it.name.lowercase() || f in it.typeLine.lowercase() }
+                val dropNums = drop?.let { d -> SecretLair.drops.orEmpty().firstOrNull { it.name == d && it.set.equals(set.code, true) }?.numbers }
+                val inDrop = if (dropNums == null) list else list.filter { it.number in dropNums }
+                val filtered = if (f.isEmpty()) inDrop else inDrop.filter { f in it.name.lowercase() || f in it.typeLine.lowercase() }
                 val sorted = when (sort) {
                     SetSort.NUMBER -> filtered.sortedWith(
                         compareBy<Card>({ it.number.filter { ch -> ch.isDigit() }.toIntOrNull() ?: Int.MAX_VALUE }, { it.number })
@@ -304,5 +321,45 @@ private fun AddManyDialog(vm: AppViewModel, game: Game, cards: List<Card>, onDis
             }) { Text("Añadir") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+
+/** Lista de drops de Secret Lair con buscador, los más nuevos primero. */
+@Composable
+private fun DropPickerDialog(setCode: String, current: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
+    var q by remember { mutableStateOf("") }
+    val all = SecretLair.drops.orEmpty().filter { it.set.equals(setCode, true) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Drops de Secret Lair") },
+        text = {
+            Column {
+                androidx.compose.material3.OutlinedTextField(q, { q = it }, singleLine = true, label = { Text("Buscar drop") },
+                    modifier = Modifier.fillMaxWidth())
+                when {
+                    SecretLair.loading && all.isEmpty() -> Text("Cargando la lista de drops…", color = Muted)
+                    all.isEmpty() -> Text("No se ha podido cargar la lista de drops (sin conexión o aún no publicada).", color = Down)
+                }
+                TextButton(onClick = { onPick(null) }) { Text("Todos (${all.sumOf { it.numbers.size }} cartas en drops)") }
+                val words = q.lowercase().split(" ").filter { it.isNotBlank() }
+                val shown = all.filter { d -> words.all { d.name.lowercase().contains(it) } }
+                LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                    items(shown) { d ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onPick(d.name) }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(SecretLair.short(d.name), fontWeight = if (d.name == current) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (d.name == current) Amber else Color.Unspecified)
+                                Text("${d.date} · ${d.numbers.size} cartas", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
 }
