@@ -1280,6 +1280,7 @@ fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val prefs = remember { ctx.getSharedPreferences("ct_orders", android.content.Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf("paid") }   // paid | sent | all
+    var kind by remember { mutableStateOf(prefs.getString("kind", "zero") ?: "zero") }   // zero | single
     var orders by remember { mutableStateOf<List<CardTrader.Order>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<Long?>(null) }
@@ -1314,6 +1315,19 @@ fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     Text("Mis pedidos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     IconButton(onClick = { tick++ }) { Icon(Icons.Default.Refresh, "Recargar") }
                 }
+                // CardTrader Zero e individuales por separado
+                val all = orders ?: emptyList()
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("zero" to "CardTrader Zero", "single" to "Individuales").forEach { (k, t) ->
+                        val n = all.count { it.zero == (k == "zero") }
+                        val sel = kind == k
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (sel) Amber else Panel)
+                                .clickable { kind = k; prefs.edit().putString("kind", k).apply() }.padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("$t ($n)", color = if (sel) Color.Black else Color.White, fontWeight = FontWeight.Bold) }
+                    }
+                }
                 Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Chip("Por enviar", filter == "paid") { filter = "paid" }
                     Chip("Enviados", filter == "sent") { filter = "sent" }
@@ -1321,12 +1335,19 @@ fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 }
                 Pad(4)
                 error?.let { Text(it, color = Down, modifier = Modifier.padding(horizontal = 16.dp)) }
-                val list = orders
+                // Zero: en el orden de CardTrader Zero (nº de paquete, de menor a mayor); individuales: los más recientes primero
+                fun packNum(o: CardTrader.Order) = Regex("""\d+""").findAll(o.packing).lastOrNull()?.value?.toLongOrNull() ?: Long.MAX_VALUE
+                val list = orders?.filter { it.zero == (kind == "zero") }?.let { l ->
+                    if (kind == "zero") l.sortedWith(compareBy<CardTrader.Order> { packNum(it) }.thenBy { it.paidAt }) else l.sortedByDescending { it.paidAt }
+                }
+                if (kind == "zero" && !list.isNullOrEmpty()) Text("En el orden de CardTrader Zero (nº de paquete). Prepáralos y envíalos así.",
+                    color = Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 16.dp))
                 if (list == null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Amber)
                     Text("Cargando pedidos…", color = Muted, modifier = Modifier.padding(16.dp))
                 } else if (list.isEmpty() && error == null) {
-                    Text(if (filter == "paid") "No tienes pedidos por enviar. 🎉" else "No hay pedidos.", color = Muted, modifier = Modifier.padding(16.dp))
+                    Text(if (filter == "paid") "No tienes pedidos ${if (kind == "zero") "de Zero" else "individuales"} por enviar. 🎉" else "No hay pedidos.",
+                        color = Muted, modifier = Modifier.padding(16.dp))
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
                     items(list ?: emptyList(), key = { it.id }) { o ->
@@ -1338,7 +1359,9 @@ fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("${o.code.ifBlank { "#" + o.id }}" + (if (o.zero) "  · Zero" else ""), fontWeight = FontWeight.Bold)
+                                    if (o.zero && o.packing.isNotBlank()) Text("📦 ${o.packing}", fontWeight = FontWeight.Bold, color = Amber,
+                                        style = MaterialTheme.typography.titleMedium)
+                                    Text(o.code.ifBlank { "#" + o.id }, fontWeight = if (o.zero) FontWeight.Normal else FontWeight.Bold)
                                     Text(listOf(o.buyer, o.paidAt.take(10), orderStateLabel(o.state)).filter { it.isNotBlank() }.joinToString(" · "),
                                         color = Muted, style = MaterialTheme.typography.bodySmall)
                                 }
