@@ -34,6 +34,24 @@ for code in ("SLD", "SLP", "SLC", "SLU"):
     if sealed:
         print("  ejemplo:", json.dumps(sealed[0])[:600])
     byname = {p.get("name"): p for p in sealed}
+    decks = {d.get("name"): d for d in data.get("decks", []) or []}
+    if decks:
+        d0 = next(iter(decks.values()))
+        print(f"  {len(decks)} mazos/drops; ejemplo:", json.dumps({k: (v[:2] if isinstance(v, list) else v) for k, v in d0.items()})[:700])
+
+    def deck_nums(name):
+        d = decks.get(name)
+        if not d:
+            return []
+        out = []
+        for k, v in d.items():
+            if isinstance(v, list):
+                for c in v:
+                    if isinstance(c, dict) and (c.get("uuid") or c.get("number")):
+                        n = c.get("number") or num.get(c.get("uuid"))
+                        if n and (c.get("setCode") or code).upper() == code:
+                            out.append(str(n))
+        return out
 
     def collect(p, seen):
         """Números de las cartas de un producto (entrando en los productos que contiene)."""
@@ -45,6 +63,8 @@ for code in ("SLD", "SLP", "SLC", "SLU"):
             n = c.get("number") or num.get(c.get("uuid"))
             if n:
                 out.append(str(n))
+        for dk in cont.get("deck", []) or []:
+            out += deck_nums(dk.get("name"))
         for s in cont.get("sealed", []) or []:
             sub = byname.get(s.get("name"))
             if sub and sub.get("name") not in seen:
@@ -56,13 +76,29 @@ for code in ("SLD", "SLP", "SLC", "SLU"):
         return out
 
     for p in sealed:
+        cont = p.get("contents") or {}
+        if cont.get("sealed"):
+            continue   # lotes que juntan varios drops: ya salen sus drops por separado
         nums = sorted(set(collect(p, {p.get("name")})), key=lambda x: (len(x), x))
         if not nums:
             continue
         drops.append({"n": p.get("name"), "d": p.get("releaseDate") or "", "c": nums, "s": code.lower(),
                       "t": p.get("category") or ""})
 
-# Quitar packs que son la suma de otros (bundles, «Superdrop» con todo): se quedan los que no contienen a otro entero
+# La versión «Foil» de un drop tiene las mismas cartas: se junta con la normal
+import re
+seen = {}
+merged = []
+for d in drops:
+    base = re.sub(r"\s+(Foil|Non-?Foil|Rainbow Foil|Galaxy Foil|Etched Foil)$", "", d["n"], flags=re.I)
+    key = (base, d["s"])
+    if key in seen:
+        seen[key]["c"] = sorted(set(seen[key]["c"]) | set(d["c"]), key=lambda x: (len(x), x))
+        continue
+    d["n"] = base
+    seen[key] = d
+    merged.append(d)
+drops = merged
 drops.sort(key=lambda d: (d["d"], d["n"]), reverse=True)
 print(f"Drops con cartas: {len(drops)}")
 for d in drops[:15]:
