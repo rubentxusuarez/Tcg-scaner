@@ -443,7 +443,7 @@ fun CardBaseDialog(vm: AppViewModel, onDismiss: () -> Unit) {
 private val HELP: List<Pair<String, String>> = listOf(
     "Moverte por la app" to
         "Abajo tienes las pestañas: Inicio, Buscar, Colección, Mazos, Partida y Escanear. Cada pestaña tiene un color de maná de Magic.\n\n" +
-        "Inicio: eliges el juego, ves las ediciones y el valor de tu colección. Encima de las ediciones hay un buscador: escribe parte del nombre o el código (p. ej. «dominance», «OP-12», «EB02», «lorwyn») y salen en lista para abrirlas. La ruedita ⚙ (arriba a la derecha) guarda los ajustes de toda la app.",
+        "Inicio: eliges el juego, ves las ediciones y el valor de tu colección. La parte de arriba se queda fija y debajo se desplaza la lista: añadidas recientemente, tus mazos y las ediciones en vertical (con su código completo, fecha y número de cartas). La lupa amarilla junto a «Ediciones de…» abre un buscador: escribe parte del nombre o el código (p. ej. «dominance», «OP-12», «EB02», «lorwyn»). La ruedita ⚙ (arriba a la derecha) guarda los ajustes de toda la app.",
     "Escanear cartas" to
         "Apunta la cámara a la carta: la app lee el código o el nombre y la busca.\n\n" +
         "• Auto: añade la carta al lote sin preguntar.\n" +

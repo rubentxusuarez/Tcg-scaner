@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(vm: AppViewModel) {
     var settings by remember { mutableStateOf(false) }
@@ -66,8 +67,11 @@ fun HomeScreen(vm: AppViewModel) {
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item {
+    // Arriba fijo (cabecera, juego, colección y botones); abajo se desplaza la lista con las ediciones en vertical
+    var setSearch by remember(vm.game) { mutableStateOf(false) }
+    var q by remember(vm.game) { mutableStateOf("") }
+    Column(Modifier.fillMaxSize()) {
+        Column {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "TCG Lens", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
@@ -131,7 +135,7 @@ fun HomeScreen(vm: AppViewModel) {
         }
 
         // Resumen del valor de la colección
-        item {
+        Column {
             val entries = vm.ownedHere
             val segments = vm.collections.map { b ->
                 entries.filter { it.binderId == b.id }.sumOf { it.total }.toFloat() to binderColor(b.color)
@@ -172,7 +176,7 @@ fun HomeScreen(vm: AppViewModel) {
             }
         }
 
-        item {
+        Column {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { vm.selectTab(Tab.SCAN) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
@@ -187,6 +191,7 @@ fun HomeScreen(vm: AppViewModel) {
             }
         }
 
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
         // Últimas cartas añadidas
         val recent = vm.collection.sortedByDescending { it.addedAt }.take(15)
         if (recent.isNotEmpty()) {
@@ -196,60 +201,6 @@ fun HomeScreen(vm: AppViewModel) {
                     items(recent, key = { it.id }) { e ->
                         Box(Modifier.width(104.dp)) {
                             CardTile(e.card, e.foil, e.quantity) { vm.open(Route.CardDetail(e.card, e)) }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Ediciones del juego seleccionado
-        if (vm.game.hasSets) {
-            item { SectionTitle("Ediciones de ${vm.game.short}", Modifier.padding(start = 16.dp, top = 12.dp)) }
-            item {
-                val list = sets
-                var q by remember(vm.game) { mutableStateOf("") }
-                if (list == null) {
-                    Text("Cargando…", color = Muted, modifier = Modifier.padding(horizontal = 16.dp))
-                } else {
-                    // Buscador de ediciones: por nombre o código, sin importar tildes ni guiones
-                    fun norm(x: String) = java.text.Normalizer.normalize(x.lowercase(), java.text.Normalizer.Form.NFD)
-                        .replace(Regex("\\p{Mn}+"), "").replace(Regex("[^a-z0-9 ]"), "")
-                    androidx.compose.material3.OutlinedTextField(
-                        q, { q = it }, singleLine = true,
-                        placeholder = { Text("Buscar edición (nombre o código)") },
-                        leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Search, null) },
-                        trailingIcon = { if (q.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { q = "" }) {
-                            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Close, "Borrar") } },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
-                    val words = norm(q).split(" ").filter { it.isNotBlank() }
-                    if (words.isEmpty()) {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(list, key = { it.code }) { s -> SetChip(s) { vm.open(Route.SetCards(s)) } }
-                        }
-                    } else {
-                        val found = list.filter { s ->
-                            val hay = norm(s.name) + " " + norm(s.code.substringAfter(':'))
-                            words.all { hay.contains(it) }
-                        }
-                        if (found.isEmpty()) Text("No hay ninguna edición con «$q».", color = Muted, modifier = Modifier.padding(horizontal = 16.dp))
-                        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            found.take(40).forEach { s ->
-                                Row(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel)
-                                        .clickable { vm.open(Route.SetCards(s)) }.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    SetIcon(s, 24)
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(s.name, style = MaterialTheme.typography.bodyMedium)
-                                        Text(listOf(s.code.substringAfter(':').uppercase(), s.released).filter { it.isNotBlank() }.joinToString(" · "),
-                                            color = Muted, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                            }
-                            if (found.size > 40) Text("…y ${found.size - 40} más: escribe algo más concreto", color = Muted)
                         }
                     }
                 }
@@ -266,6 +217,56 @@ fun HomeScreen(vm: AppViewModel) {
                     }
                 }
             }
+        }
+
+        // Ediciones del juego seleccionado, en vertical; el título (con la lupa) se queda arriba al desplazar
+        if (vm.game.hasSets) {
+            fun norm(x: String) = java.text.Normalizer.normalize(x.lowercase(), java.text.Normalizer.Form.NFD)
+                .replace(Regex("\\p{Mn}+"), "").replace(Regex("[^a-z0-9 ]"), "")
+            stickyHeader {
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SectionTitle("Ediciones de ${vm.game.short}" + (sets?.let { " (${it.size})" } ?: ""), Modifier.weight(1f))
+                        IconButton(onClick = { setSearch = !setSearch; if (!setSearch) q = "" }) {
+                            Icon(if (setSearch) Icons.Default.Close else Icons.Default.Search, "Buscar edición", tint = Amber)
+                        }
+                    }
+                    if (setSearch) androidx.compose.material3.OutlinedTextField(
+                        q, { q = it }, singleLine = true,
+                        placeholder = { Text("Nombre o código (dominance, OP-12, eb02…)") },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            val list = sets
+            if (list == null) item { Text("Cargando…", color = Muted, modifier = Modifier.padding(horizontal = 16.dp)) }
+            else {
+                val words = norm(q).split(" ").filter { it.isNotBlank() }
+                val found = if (words.isEmpty()) list else list.filter { s ->
+                    val hay = norm(s.name) + " " + norm(s.code.substringAfter(':'))
+                    words.all { hay.contains(it) }
+                }
+                if (found.isEmpty()) item { Text("No hay ninguna edición con «$q».", color = Muted, modifier = Modifier.padding(horizontal = 16.dp)) }
+                items(found, key = { "set:" + it.code }) { s -> SetRow(s) { vm.open(Route.SetCards(s)) } }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun SetRow(s: SetInfo, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp).clip(RoundedCornerShape(12.dp)).background(Panel)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SetIcon(s, 26)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(s.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(listOf(s.code.substringAfter(':').uppercase(), s.released, if (s.cardCount > 0) "${s.cardCount} cartas" else "")
+                .filter { it.isNotBlank() }.joinToString(" · "), color = Muted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
