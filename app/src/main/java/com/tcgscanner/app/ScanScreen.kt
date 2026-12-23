@@ -38,6 +38,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -754,7 +756,7 @@ private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave:
             val density = androidx.compose.ui.platform.LocalDensity.current
             val navApp = act?.window?.decorView?.let { androidx.core.view.ViewCompat.getRootWindowInsets(it) }
                 ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-            val navHere = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(density)
+            val navHere = WindowInsets.navigationBars.getBottom(density)
             val navDp = with(density) { maxOf(navApp, navHere).toDp() }
             Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 12.dp, bottom = navDp + 12.dp)) {
                 val pend = vm.pending.toList()
