@@ -208,7 +208,7 @@ fun HomeScreen(vm: AppViewModel) {
                     Text("Cargando…", color = Muted, modifier = Modifier.padding(horizontal = 16.dp))
                 } else {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(list.take(80), key = { it.code }) { s -> SetChip(s) { vm.open(Route.SetCards(s)) } }
+                        items(list, key = { it.code }) { s -> SetChip(s) { vm.open(Route.SetCards(s)) } }
                     }
                 }
             }
