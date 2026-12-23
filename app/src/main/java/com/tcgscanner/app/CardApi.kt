@@ -262,6 +262,22 @@ object CardApi {
             }
     }
 
+    /** Idiomas en los que existe esta misma impresión (Magic, según Scryfall). Códigos de Scryfall: en, es, fr… */
+    suspend fun printLanguages(card: Card): List<String> = io(emptyList()) {
+        if (card.game != Game.MTG || card.setCode.isBlank() || card.number.isBlank()) return@io emptyList()
+        val q = enc("set:${card.setCode.lowercase()} cn:\"${card.number}\"")
+        val o = getJson("https://api.scryfall.com/cards/search?q=$q&include_multilingual=true&unique=prints") as? JSONObject
+        val order = SCRY_LANGS.keys.toList()
+        o?.optJSONArray("data").objects().map { it.optString("lang") }.filter { it.isNotBlank() }.distinct()
+            .sortedBy { order.indexOf(it).let { i -> if (i < 0) 99 else i } }
+    }
+
+    val SCRY_LANGS = linkedMapOf(
+        "en" to "Inglés", "es" to "Español", "fr" to "Francés", "de" to "Alemán", "it" to "Italiano", "pt" to "Portugués",
+        "ja" to "Japonés", "ko" to "Coreano", "ru" to "Ruso", "zhs" to "Chino simpl.", "zht" to "Chino trad.",
+        "he" to "Hebreo", "la" to "Latín", "grc" to "Griego antiguo", "ar" to "Árabe", "sa" to "Sánscrito", "ph" to "Phyrexiano",
+    )
+
     private fun mtgByCode(set: String, number: String, lang: String): List<Card> {
         MtgLocal.byCode(set, number)?.let { return listOf(it) }   // base local: sin internet
         val base = "https://api.scryfall.com/cards/${enc(set.lowercase())}/${enc(number)}"

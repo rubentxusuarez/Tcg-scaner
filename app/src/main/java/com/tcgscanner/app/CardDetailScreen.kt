@@ -1,5 +1,7 @@
 package com.tcgscanner.app
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -142,6 +144,31 @@ fun CardDetailScreen(vm: AppViewModel, card: Card, fromEntry: CollectionEntry?) 
                     OutlinedButton(onClick = {
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                     }) { Text("Web") }
+                }
+            }
+            // Idiomas en los que se imprimió esta misma versión (debajo de Añadir / A un mazo / Web)
+            if (card.game == Game.MTG) {
+                var langs by remember(card.key) { mutableStateOf<List<String>?>(null) }
+                LaunchedEffect(card.key) { langs = CardApi.printLanguages(card) }
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("Idiomas:", color = Muted, style = MaterialTheme.typography.labelMedium)
+                    when {
+                        langs == null -> Text("buscando…", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        langs!!.isEmpty() -> Text("sin datos", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        else -> langs!!.forEach { l ->
+                            Box(
+                                Modifier.clip(RoundedCornerShape(8.dp)).background(Panel2).padding(horizontal = 8.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    l.uppercase() + if (langs!!.size <= 3) " " + (CardApi.SCRY_LANGS[l] ?: "") else "",
+                                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
                 }
             }
             if (card.game == Game.MTG) Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
