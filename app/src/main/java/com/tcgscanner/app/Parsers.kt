@@ -161,8 +161,8 @@ object Parsers {
 
     // ------------------------------------------------------------ One Piece
 
-    private val OP_CODE = Regex("""\b(OP|ST|EB|PRB)\s?(\d{2})\s?[-–]\s?(\d{3})\b""")
-    private val OP_PROMO = Regex("""\bP\s?[-–]\s?(\d{3})\b""")
+    private val OP_CODE = Regex("""\b(OP|ST|EB|PRB|UP)\s?(\d{2})\s?[-–]\s?(\d{3})\b""")
+    private val OP_PROMO = Regex("""\b(UP|P)\s?[-–]\s?(\d{3})\b""")
 
     // Las cartas DON!! no llevan código: solo "DON!! CARD"
     private val OP_DON = Regex("""D[O0]N\s*[!I1L|]{0,3}\s*C\s*A\s*R\s*D""")
@@ -174,7 +174,7 @@ object Parsers {
             return ScanQuery.ByCode(Game.ONE_PIECE, code)
         }
         OP_PROMO.find(text)?.let {
-            return ScanQuery.ByCode(Game.ONE_PIECE, "P-${it.groupValues[1]}")
+            return ScanQuery.ByCode(Game.ONE_PIECE, "${it.groupValues[1]}-${it.groupValues[2]}")
         }
         if (OP_DON.containsMatchIn(text)) return ScanQuery.ByCode(Game.ONE_PIECE, DON_CODE)
         return null

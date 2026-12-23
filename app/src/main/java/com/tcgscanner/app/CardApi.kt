@@ -393,7 +393,7 @@ object CardApi {
         // Más nuevas primero, mezclando OP, EB y PRB por su número (OP-18, EB-05, OP-17…), luego barajas ST y las promos
         fun num(c: String) = Regex("""(\d+)""").find(c.substringAfter(':'))?.value?.toIntOrNull() ?: 0
         val boosters = sets.sortedWith(compareByDescending<SetInfo> { num(it.code) }.thenBy { it.code })
-        val promos = SetInfo(Game.ONE_PIECE, "promo:P", "Promos (P)")
+        val promos = listOf(SetInfo(Game.ONE_PIECE, "promo:P", "Promos (P)"), SetInfo(Game.ONE_PIECE, "promo:UP", "Promos (UP)"))
         return boosters + decks.sortedByDescending { num(it.code) } + promos
     }
 
@@ -401,7 +401,10 @@ object CardApi {
         val kind = code.substringBefore(':')
         val id = code.substringAfter(':')
         if (kind == "promo") return (getJson("https://optcgapi.com/api/allPromoCards/") as? JSONArray).objects()
-            .map { onePieceCard(it) }.distinctBy { it.key }.sortedBy { it.number }
+            .map { onePieceCard(it) }.distinctBy { it.key }
+            // «P» = P-001…; «UP» = las que empiezan por UP; el resto de promos raras van con las P
+            .filter { c -> if (id == "UP") c.number.startsWith("UP", true) else !c.number.startsWith("UP", true) }
+            .sortedBy { it.number }
         val ep = if (kind == "deck") "decks" else "sets"
         return (getJson("https://optcgapi.com/api/$ep/${enc(id)}/") as? JSONArray).objects()
             .map { onePieceCard(it) }
@@ -410,7 +413,7 @@ object CardApi {
 
     private fun onePieceByCode(code: String): List<Card> {
         val endpoints = if (code.startsWith("ST")) listOf("decks", "sets", "promos")
-        else if (code.startsWith("P-")) listOf("promos", "sets", "decks")
+        else if (code.startsWith("P-") || code.startsWith("UP")) listOf("promos", "sets", "decks")
         else listOf("sets", "decks", "promos")
         // La misma carta puede estar en sobres, barajas y promos: se juntan todas
         return endpoints.flatMap { ep ->
