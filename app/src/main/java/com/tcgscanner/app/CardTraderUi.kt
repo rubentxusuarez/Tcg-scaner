@@ -1492,16 +1492,33 @@ private fun ZeroDay(
         Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(Panel)
             .clickable { open = !open }.padding(12.dp),
     ) {
+        // Como en la web: CARDTRADER ZERO · creado 23 dic · cantidad · valor
+        val dayText = runCatching {
+            val d = java.time.LocalDate.parse(day)
+            "${d.dayOfMonth} " + listOf("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")[d.monthValue - 1]
+        }.getOrDefault(day)
+        val states = orders.map { it.state }.distinct()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("CardTrader Zero · $day", fontWeight = FontWeight.Bold)
-                Text("${orders.size} pedidos · $cards cartas", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text("CARDTRADER", color = Muted, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                Text("ZERO", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge, color = Color(0xFF7FB7D6))
+            }
+            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 12.dp)) {
+                Text("creado", color = Muted, style = MaterialTheme.typography.labelSmall)
+                Text(dayText, fontWeight = FontWeight.SemiBold)
+            }
+            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 12.dp)) {
+                Text("cant.", color = Muted, style = MaterialTheme.typography.labelSmall)
+                Text("$cards", fontWeight = FontWeight.SemiBold)
             }
             Column(horizontalAlignment = Alignment.End) {
-                if (total > 0) Text(euros(total), color = Amber, fontWeight = FontWeight.Bold)
+                Text(if (total > 0) euros(total) else "—", color = Amber, fontWeight = FontWeight.Bold)
                 Text("$doneCards/$cards ✓", color = if (doneCards == cards && cards > 0) Up else Muted, style = MaterialTheme.typography.labelSmall)
             }
         }
+        Text("${orders.size} pedidos · " + states.joinToString(", ") { orderStateLabel(it) } +
+            (if (day == java.time.LocalDate.now().toString()) " · hoy: sigue sumando cartas hasta el cierre" else ""),
+            color = Muted, style = MaterialTheme.typography.labelSmall)
         if (!open) return@Column
         Pad(6)
         Text("Ordenar por:", color = Muted, style = MaterialTheme.typography.labelSmall)
