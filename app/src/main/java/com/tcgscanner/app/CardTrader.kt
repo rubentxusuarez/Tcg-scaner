@@ -113,6 +113,7 @@ object CardTrader {
     data class OrderItem(
         val id: Long, val name: String, val expansion: String, val quantity: Int, val props: String,
         val priceText: String, val blueprintId: Long, val scryfallId: String, val description: String,
+        val rarity: String = "", val number: String = "", val priceCents: Long = 0,
     )
     data class Order(
         val id: Long, val code: String, val state: String, val zero: Boolean, val buyer: String,
@@ -128,17 +129,14 @@ object CardTrader {
         else -> ""
     }
 
+    // Solo lo que importa para preparar el pedido: estado, idioma y foil/firmada/alterada
     private fun propsText(x: Any?): String {
         val o = x as? JSONObject ?: return ""
         val out = mutableListOf<String>()
-        for (k in o.keys()) {
-            val v = o.opt(k)
-            when {
-                v == null || v == JSONObject.NULL -> {}
-                v is Boolean -> if (v) out += k.substringAfter('_').replace('_', ' ').replaceFirstChar { it.uppercase() }
-                else -> out += v.toString().let { if (k.endsWith("language")) it.uppercase() else it }
-            }
-        }
+        o.optString("condition").takeIf { it.isNotBlank() && it != "null" }?.let { out += it }
+        for (k in o.keys()) if (k.endsWith("language")) o.optString(k).takeIf { it.isNotBlank() && it != "null" }?.let { out += it.uppercase() }
+        for (k in o.keys()) if (o.opt(k) == true && (k.endsWith("foil") || k == "signed" || k == "altered" || k.endsWith("first_edition")))
+            out += when { k.endsWith("foil") -> "Foil"; k == "signed" -> "Firmada"; k == "altered" -> "Alterada"; else -> "1ª ed." }
         return out.joinToString(" · ")
     }
 
@@ -167,6 +165,11 @@ object CardTrader {
                     priceText = i.optString("formatted_price").takeIf { it.isNotBlank() && it != "null" } ?: money(i.opt("seller_price")),
                     blueprintId = i.optLong("blueprint_id"), scryfallId = i.optString("scryfall_id").takeIf { it != "null" }.orEmpty(),
                     description = i.optString("description").takeIf { it != "null" }.orEmpty(),
+                    rarity = i.optJSONObject("properties")?.let { pr ->
+                        pr.keys().asSequence().firstOrNull { it.endsWith("rarity") }?.let { pr.optString(it) }
+                    }?.takeIf { it != "null" }.orEmpty(),
+                    number = i.optJSONObject("properties")?.optString("collector_number")?.takeIf { it != "null" }.orEmpty(),
+                    priceCents = i.optJSONObject("seller_price")?.optLong("cents") ?: 0L,
                 )
             },
         )

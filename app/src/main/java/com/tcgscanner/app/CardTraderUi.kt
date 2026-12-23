@@ -1,5 +1,6 @@
 package com.tcgscanner.app
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.filled.Close
@@ -1350,6 +1351,14 @@ fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         color = Muted, modifier = Modifier.padding(16.dp))
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                    // CardTrader Zero: un envío por día con todas las cartas juntas, como en la web
+                    if (kind == "zero") {
+                        val days = (list ?: emptyList()).groupBy { it.paidAt.take(10) }.toSortedMap(compareByDescending { it })
+                        items(days.keys.toList(), key = { "day$it" }) { day ->
+                            ZeroDay(vm, day, days[day].orEmpty(), ::isPicked, ::setPicked) { tick++ }
+                        }
+                        return@LazyColumn
+                    }
                     items(list ?: emptyList(), key = { it.id }) { o ->
                         val done = o.items.count { isPicked(it.id) }
                         val expanded = open == o.id
@@ -1448,6 +1457,118 @@ fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+
+private fun rarityRank(r: String) = when (r.lowercase().take(1)) { "m" -> 0; "r" -> 1; "u" -> 2; "c" -> 3; else -> 4 }
+private fun numKey(n: String) = Regex("""\d+""").find(n)?.value?.toIntOrNull() ?: Int.MAX_VALUE
+
+/** Un envío de CardTrader Zero (todos los pedidos de un día): cartas juntas, ordenadas como en la web y con filas iguales unidas. */
+@Composable
+private fun ZeroDay(
+    vm: AppViewModel, day: String, orders: List<CardTrader.Order>,
+    isPicked: (Long) -> Boolean, setPicked: (Long, Boolean) -> Unit, reload: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var merge by remember { mutableStateOf(true) }
+    var sort by remember { mutableStateOf("set") }   // set | rarity | number | name
+    data class PickRow(val ids: List<Long>, val item: CardTrader.OrderItem, val qty: Int)
+    val all = orders.flatMap { it.items }
+    val rows = (if (merge) all.groupBy { Triple(it.blueprintId, it.props, it.number) }.values.map { g -> PickRow(g.map { it.id }, g.first(), g.sumOf { it.quantity }) }
+        else all.map { PickRow(listOf(it.id), it, it.quantity) }).sortedWith(
+        when (sort) {
+            "rarity" -> compareBy<PickRow>({ rarityRank(it.item.rarity) }, { it.item.expansion }, { numKey(it.item.number) })
+            "number" -> compareBy<PickRow>({ numKey(it.item.number) }, { it.item.expansion })
+            "name" -> compareBy<PickRow>({ it.item.name })
+            else -> compareBy<PickRow>({ it.item.expansion.lowercase() }, { rarityRank(it.item.rarity) }, { numKey(it.item.number) })
+        })
+    val cards = all.sumOf { it.quantity }
+    val doneCards = rows.filter { r -> r.ids.all(isPicked) }.sumOf { it.qty }
+    val total = all.sumOf { it.priceCents * it.quantity }
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(Panel)
+            .clickable { open = !open }.padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("CardTrader Zero · $day", fontWeight = FontWeight.Bold)
+                Text("${orders.size} pedidos · $cards cartas", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                if (total > 0) Text(euros(total), color = Amber, fontWeight = FontWeight.Bold)
+                Text("$doneCards/$cards ✓", color = if (doneCards == cards && cards > 0) Up else Muted, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        if (!open) return@Column
+        Pad(6)
+        Text("Ordenar por:", color = Muted, style = MaterialTheme.typography.labelSmall)
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip("Edición", sort == "set") { sort = "set" }
+            Chip("Rareza", sort == "rarity") { sort = "rarity" }
+            Chip("Número", sort == "number") { sort = "number" }
+            Chip("Nombre", sort == "name") { sort = "name" }
+            Chip(if (merge) "Unir iguales: sí" else "Unir iguales: no", merge) { merge = !merge }
+        }
+        Pad(4)
+        rows.forEachIndexed { idx, r ->
+            val it2 = r.item
+            val ok = r.ids.all(isPicked)
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (ok) Up.copy(alpha = 0.18f) else Panel2).clickable { r.ids.forEach { id -> setPicked(id, !ok) } }.padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("${idx + 1}", color = Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(22.dp))
+                val img = CardTrader.meta[it2.blueprintId]?.image?.ifBlank { null }
+                    ?: it2.scryfallId.takeIf { it.length > 2 }?.let { "https://cards.scryfall.io/small/front/${it[0]}/${it[1]}/$it.jpg" }
+                AsyncImage(img, it2.name, contentScale = ContentScale.Crop,
+                    modifier = Modifier.width(40.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp)).background(Panel))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("${r.qty}× ${it2.name}", fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        textDecoration = if (ok) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                    Text(listOf(it2.expansion, it2.rarity.take(1), it2.number.ifBlank { null }?.let { "#$it" } ?: "", it2.props)
+                        .filter { it.isNotBlank() }.joinToString(" · "), color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                }
+                Checkbox(checked = ok, onCheckedChange = { v -> r.ids.forEach { id -> setPicked(id, v) } })
+            }
+        }
+        // Envío del día: seguimiento y marcar enviados todos los pedidos de Zero de ese día
+        val pending = orders.filter { it.state == "paid" || it.state == "hub_pending" }
+        if (pending.isNotEmpty()) {
+            var tracking by remember(day) { mutableStateOf(pending.firstOrNull { it.tracking.isNotBlank() }?.tracking.orEmpty()) }
+            var busy by remember(day) { mutableStateOf<String?>(null) }
+            var confirm by remember(day) { mutableStateOf(false) }
+            Pad(8)
+            OutlinedTextField(tracking, { tracking = it.trim() }, singleLine = true,
+                label = { Text("Código de seguimiento del envío (obligatorio en Zero)") }, modifier = Modifier.fillMaxWidth())
+            Button(enabled = busy == null && tracking.isNotBlank(), onClick = { confirm = true }, modifier = Modifier.padding(top = 6.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Color.Black)) { Text("Guardar seguimiento y marcar enviados (${pending.size})") }
+            busy?.let { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall) }
+            if (confirm) AlertDialog(
+                onDismissRequest = { confirm = false },
+                title = { Text("¿Enviar el paquete de Zero?") },
+                text = { Text("Se pondrá el seguimiento $tracking en los ${pending.size} pedidos de Zero del $day y se marcarán como enviados." +
+                    (if (doneCards < cards) "\n\nOjo: has marcado $doneCards de $cards cartas como preparadas." else "")) },
+                confirmButton = { TextButton(onClick = {
+                    confirm = false
+                    scope.launch {
+                        var ok = 0; var err: String? = null
+                        for ((i, o) in pending.withIndex()) {
+                            busy = "Enviando ${i + 1}/${pending.size}…"
+                            try { CardTrader.setTracking(vm.ctToken, o.id, tracking); CardTrader.ship(vm.ctToken, o.id); ok++ }
+                            catch (e: Exception) { err = e.message }
+                            delay(200)
+                        }
+                        busy = "✓ $ok de ${pending.size} marcados como enviados" + (err?.let { " · error: $it" } ?: "")
+                        delay(1500); reload()
+                    }
+                }) { Text("Enviar") } },
+                dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancelar") } },
+            )
         }
     }
 }
