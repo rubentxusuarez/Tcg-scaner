@@ -10,6 +10,7 @@ on:
       - ".github/workflows/mirror.yml"
       - ".github/scripts/mirror.py"
       - ".github/scripts/rules_es.py"
+      - ".github/scripts/sld.py"
 
 permissions:
   contents: write
@@ -24,6 +25,9 @@ jobs:
           python-version: "3.12"
       - name: Descargar y preparar la copia
         run: python .github/scripts/mirror.py
+      - name: Drops de Secret Lair separados (MTGJSON)
+        continue-on-error: true
+        run: python .github/scripts/sld.py
       - name: Reglas completas de Magic en español
         continue-on-error: true
         run: |
@@ -40,4 +44,5 @@ jobs:
           files: |
             mirror.json.gz
             rules_es.json.gz
+            sld_drops.json.gz
           fail_on_unmatched_files: false
