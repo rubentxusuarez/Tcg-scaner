@@ -1,5 +1,7 @@
 package com.tcgscanner.app
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
@@ -149,8 +151,8 @@ fun HomeScreen(vm: AppViewModel) {
                     .clickable { vm.selectTab(Tab.COLLECTION) },
                 colors = CardDefaults.cardColors(containerColor = Panel),
             ) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ValueRing(segments, Modifier.size(130.dp)) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ValueRing(segments, Modifier.size(104.dp)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             ChangeText(now, before, mainCur)
                             Text(formatPrice(now, mainCur), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -225,17 +227,38 @@ fun HomeScreen(vm: AppViewModel) {
                 .replace(Regex("\\p{Mn}+"), "").replace(Regex("[^a-z0-9 ]"), "")
             stickyHeader {
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
-                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         SectionTitle("Ediciones de ${vm.game.short}" + (sets?.let { " (${it.size})" } ?: ""), Modifier.weight(1f))
                         IconButton(onClick = { setSearch = !setSearch; if (!setSearch) q = "" }) {
                             Icon(if (setSearch) Icons.Default.Close else Icons.Default.Search, "Buscar edición", tint = Amber)
                         }
                     }
-                    if (setSearch) androidx.compose.material3.OutlinedTextField(
-                        q, { q = it }, singleLine = true,
-                        placeholder = { Text("Nombre o código (dominance, OP-12, eb02…)") },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
+                    // Buscador compacto (una línea fina) para dejar sitio a la lista
+                    if (setSearch) {
+                        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                        androidx.compose.foundation.text.BasicTextField(
+                            q, { q = it }, singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Amber),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp).height(40.dp)
+                                .focusRequester(focus),
+                            decorationBox = { inner ->
+                                Row(
+                                    Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(Panel)
+                                        .border(1.dp, Amber.copy(alpha = 0.7f), RoundedCornerShape(20.dp)).padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Default.Search, null, tint = Muted, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(Modifier.weight(1f)) {
+                                        if (q.isEmpty()) Text("Nombre o código (dominance, OP-12…)", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                        inner()
+                                    }
+                                }
+                            },
+                        )
+                    }
                 }
             }
             val list = sets
@@ -258,10 +281,10 @@ fun HomeScreen(vm: AppViewModel) {
 private fun SetRow(s: SetInfo, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp).clip(RoundedCornerShape(12.dp)).background(Panel)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SetIcon(s, 26)
+        SetIcon(s, 24)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(s.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
