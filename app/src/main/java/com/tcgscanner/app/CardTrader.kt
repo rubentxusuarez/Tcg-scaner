@@ -607,18 +607,32 @@ object CardTrader {
      * con 0,29 · 0,29 · 0,56, la 2.ª posición queda entre 0,29 y 0,56 (justo por debajo de 0,56).
      * Nunca baja del escalón anterior ni del mínimo. Si hay menos escalones, se iguala el último.
      */
-    fun suggest(offers: List<Offer>, position: Int, undercutCents: Long, minCents: Long): Long? {
+    /** ¿Es un salto absurdo de un precio al siguiente? (más del doble y más de 50 céntimos). */
+    private fun absurdJump(prev: Long, next: Long) = next > prev * 2 && next - prev > 50
+
+    /**
+     * Escalones «normales»: se cortan en el primer salto absurdo (p. ej. 0,82 · 0,84 · 18.630 €),
+     * así una oferta disparatada nunca cuenta como posición.
+     */
+    fun saneLevels(offers: List<Offer>): List<Long> {
         val lv = levels(offers).map { it.first }
+        val out = mutableListOf<Long>()
+        for (p in lv) {
+            if (out.isNotEmpty() && absurdJump(out.last(), p)) break
+            out += p
+        }
+        return out
+    }
+
+    fun suggest(offers: List<Offer>, position: Int, undercutCents: Long, minCents: Long): Long? {
+        val lv = saneLevels(offers)
         if (lv.isEmpty()) return null
         val pos = position.coerceAtLeast(1)
-        val p = if (lv.size < pos) lv.last()
-        else if (pos == 1) lv[0] - undercutCents
-        else {
-            val prev = lv[pos - 2]
-            val next = lv[pos - 1]
-            // Si el siguiente precio es desproporcionado (más del doble), es una oferta absurda:
-            // no se salta hasta él, se iguala el escalón anterior
-            if (next > prev * 2 && next - prev > 50) prev else maxOf(next - undercutCents, prev)
+        val p = when {
+            // Hay menos precios normales que la posición pedida: se iguala el último precio normal
+            lv.size < pos -> lv.last()
+            pos == 1 -> lv[0] - undercutCents
+            else -> maxOf(lv[pos - 1] - undercutCents, lv[pos - 2])
         }
         return maxOf(p, minCents)
     }

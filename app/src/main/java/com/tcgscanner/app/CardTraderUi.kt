@@ -945,21 +945,30 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, suggested: Long? 
 @Composable
 private fun PositionChips(offers: List<CardTrader.Offer>, onPick: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        val sane = CardTrader.saneLevels(offers).size
         CardTrader.levels(offers).take(4).forEachIndexed { i, (cents, sellers) ->
+            // Precio disparatado (salto de más del doble): en rojo; no cuenta como posición
+            val absurd = i >= sane
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Panel2).clickable { onPick(i) }
-                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (absurd) Down.copy(alpha = 0.18f) else Panel2)
+                    .clickable { onPick(i) }.padding(horizontal = 2.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    "${i + 1}.º" + if (sellers > 1) " ($sellers)" else "", color = Muted, fontSize = 10.sp,
-                    maxLines = 1, softWrap = false,
+                    if (absurd) "⚠ absurdo" else "${i + 1}.º" + if (sellers > 1) " ($sellers)" else "",
+                    color = if (absurd) Down else Muted, fontSize = 10.sp, maxLines = 1, softWrap = false,
                 )
-                Text(euros(cents), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                Text(euros(cents), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                    color = if (absurd) Down else Color.Unspecified)
             }
         }
     }
-    Text("Toca una posición para quedarte en ella (justo por debajo de ese precio).", color = Muted, style = MaterialTheme.typography.labelSmall)
+    Text(
+        "Toca una posición para quedarte en ella (justo por debajo de ese precio)." +
+            if (CardTrader.saneLevels(offers).size < CardTrader.levels(offers).size)
+                " Los precios en rojo son absurdos: se ignoran y se iguala el último precio normal." else "",
+        color = Muted, style = MaterialTheme.typography.labelSmall,
+    )
 }
 
 // ===================================================================== Subir cartas
