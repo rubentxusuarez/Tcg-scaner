@@ -292,6 +292,25 @@ object CardTrader {
     private var gamesCache: Map<Game, Long>? = null
     private var expCache: List<Exp>? = null
     private val bpCache = ConcurrentHashMap<Long, List<Bp>>()
+    private val cmOf = ConcurrentHashMap<Long, Long>()   // blueprint → id de Cardmarket (0 = no tiene)
+
+    /**
+     * Precio de tendencia de Cardmarket (en céntimos) de una carta de tu stock: CardTrader no lo da,
+     * pero cada blueprint trae su id de Cardmarket y la app ya tiene la guía de precios de Cardmarket.
+     */
+    suspend fun trendCents(token: String, item: StockItem): Long? = io {
+        val game = gameIds(token).entries.firstOrNull { it.value == item.gameId }?.key ?: return@io null
+        val cm = cmOf[item.blueprintId] ?: run {
+            val eid = meta[item.blueprintId]?.expansionId?.takeIf { it > 0 } ?: expansionIdOf(token, item.blueprintId)
+            val list = if (eid > 0) blueprints(token, eid) else emptyList()
+            list.forEach { b -> cmOf[b.id] = b.cmIds.firstOrNull() ?: 0L }
+            cmOf[item.blueprintId] ?: 0L.also { cmOf[item.blueprintId] = 0L }
+        }
+        if (cm <= 0L) return@io null
+        val p = Cardmarket.catalog(game)?.prices?.get(cm) ?: return@io null
+        val eur = (if (item.foil) p.trendFoil ?: p.trend else p.trend ?: p.avg) ?: return@io null
+        (eur * 100).toLong().takeIf { it > 0 }
+    }
 
     private fun gameIds(token: String): Map<Game, Long> {
         gamesCache?.let { return it }

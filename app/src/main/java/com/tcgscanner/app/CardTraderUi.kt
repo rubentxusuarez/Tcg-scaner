@@ -180,6 +180,8 @@ fun CtAutoPriceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     var zero by remember { mutableStateOf(vm.ctZero) }
     var strict by remember { mutableStateOf(vm.ctStrictLang) }
     var rulesOn by remember { mutableStateOf(vm.ctRulesOn) }
+    var trendOn by remember { mutableStateOf(vm.ctTrendOn) }
+    var trendPct by remember { mutableStateOf(vm.ctTrendPct.toString()) }
     val rules = remember { androidx.compose.runtime.mutableStateListOf<RuleDraft>().apply { addAll(vm.ctRules.map { RuleDraft.of(it) }) } }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -194,8 +196,19 @@ fun CtAutoPriceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     color = Muted, style = MaterialTheme.typography.bodySmall,
                 )
                 Pad(8)
-                Text("Si no hay ofertas en el idioma de tu carta", fontWeight = FontWeight.Bold)
-                ChipRow(listOf("strict" to "No tocarla", "any" to "Mirar otros idiomas"), if (strict) "strict" else "any") { strict = it == "strict" }
+                Text("Solo se compara con el mismo idioma y el mismo acabado (foil / no foil). Si nadie vende tu carta en tu idioma, no se toca.",
+                    color = Muted, style = MaterialTheme.typography.bodySmall)
+                Pad(8)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("No bajar de la tendencia de Cardmarket", fontWeight = FontWeight.Bold)
+                        Text("Si el precio nuevo queda por debajo de este % de la tendencia (foil o normal), la carta no se modifica. " +
+                            "Las subidas se hacen igual.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Switch(checked = trendOn, onCheckedChange = { trendOn = it })
+                }
+                if (trendOn) OutlinedTextField(trendPct, { trendPct = it.filter { c -> c.isDigit() }.take(3) }, singleLine = true,
+                    label = { Text("% de la tendencia (100 = igual que la tendencia)") }, modifier = Modifier.fillMaxWidth())
                 Pad(8)
                 Text("¿En qué posición quieres quedar?", fontWeight = FontWeight.Bold)
                 Text("Entre los vendedores más baratos con tu mismo idioma y estado.", color = Muted, style = MaterialTheme.typography.bodySmall)
@@ -236,6 +249,7 @@ fun CtAutoPriceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         confirmButton = {
             TextButton(onClick = {
                 vm.saveCtAuto(pos, min, under, zero, strict)
+                vm.saveCtTrend(trendOn, trendPct.toIntOrNull() ?: 100)
                 vm.saveCtRules(rulesOn, rules.mapNotNull { it.toRule() }.sortedBy { it.fromCents })
                 onDismiss()
             }) { Text("Guardar") }
@@ -250,7 +264,7 @@ fun CtAutoPriceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
  * Una carta en la revisión del autoprecio. Guarda el precio que tendría en cada posición (1.ª–4.ª)
  * para poder cambiar de posición en la propia ventana sin volver a consultar el mercado.
  */
-private class PricePlan(val item: CardTrader.StockItem, val byPos: LongArray, val mode: String, startPos: Int) {
+private class PricePlan(val item: CardTrader.StockItem, val byPos: LongArray, val mode: String, startPos: Int, val floorCents: Long = -1) {
     var pos by mutableStateOf(startPos)
 
     val newCents: Long
@@ -258,6 +272,8 @@ private class PricePlan(val item: CardTrader.StockItem, val byPos: LongArray, va
             val s = byPos[(pos - 1).coerceIn(0, 3)]
             return when {
                 s < 0 -> item.priceCents
+                // por debajo de la tendencia de Cardmarket: no se modifica
+                floorCents > 0 && s < floorCents && s < item.priceCents -> item.priceCents
                 mode == "down" && s > item.priceCents -> item.priceCents
                 mode == "up" && s < item.priceCents -> item.priceCents
                 else -> s
@@ -344,7 +360,8 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                         val cond = CardTrader.conditionCodeOf(it.condition)
                         val byPos = LongArray(4) { i -> vm.ctSuggest(offers, lang, cond, i + 1, it.foil) ?: -1L }
                         if (byPos[0] < 0) noMarket++
-                        else out += PricePlan(it, byPos, rule?.mode ?: "both", rule?.position ?: vm.ctPosition)
+                        else out += PricePlan(it, byPos, rule?.mode ?: "both", rule?.position ?: vm.ctPosition,
+                            vm.ctFloorCents(it) ?: -1)
                     } catch (e: Exception) {
                         noMarket++
                         if (e.message?.contains("Token") == true) break
@@ -800,6 +817,7 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, suggested: Long? 
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     // Ajuste solo para esta carta, sobre el precio base (el actual o el de la posición elegida)
+    var floorState by remember { mutableStateOf<Long?>(null) }
     var base by remember { mutableStateOf(suggested ?: item.priceCents) }
     var pct by remember { mutableStateOf(false) }
     var adj by remember { mutableStateOf(0) }          // céntimos o puntos de %
@@ -853,6 +871,14 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, suggested: Long? 
                         Pad(4)
                         Text("Ahora: ${euros(item.priceCents)} · x${item.quantity}", color = Amber)
                         suggested?.let { Text("Autoprecio propone: ${euros(it)}", color = Muted, style = MaterialTheme.typography.bodySmall) }
+                        // Tendencia de Cardmarket (foil o normal) como referencia
+                        var trend by remember(item.id) { mutableStateOf<Long?>(null) }
+                        LaunchedEffect(item.id) { trend = runCatching { CardTrader.trendCents(vm.ctToken, item) }.getOrNull() }
+                        trend?.let { t ->
+                            Text("Tendencia Cardmarket: ${euros(t)}" + if (vm.ctTrendOn) " · suelo ${euros(t * vm.ctTrendPct / 100)}" else "",
+                                color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        floorState = trend?.let { if (vm.ctTrendOn) it * vm.ctTrendPct / 100 else null }
                     }
                 }
                 Pad(8)
@@ -874,7 +900,10 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, suggested: Long? 
                         TextButton(onClick = {
                             val s = if (vm.ctRulesOn) vm.ctAutoPrice(offers.orEmpty(), lang, cond, item.priceCents, item.foil)
                             else vm.ctSuggest(offers.orEmpty(), lang, cond, foil = item.foil)
-                            if (s != null) setBase(s) else error = "La regla de este tramo no permite cambiar el precio"
+                            val floor = floorState
+                            if (s != null && floor != null && s < floor && s < item.priceCents)
+                                error = "El autoprecio (${euros(s)}) queda por debajo de la tendencia de Cardmarket: no se cambia"
+                            else if (s != null) setBase(s) else error = "La regla de este tramo no permite cambiar el precio"
                         }) {
                             Text(
                                 if (vm.ctRulesOn) rule?.let { "Autoprecio (tramo: ${it.position}.ª, ${modeLabel(it.mode)})" } ?: "Sin regla para este precio"

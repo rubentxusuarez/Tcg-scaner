@@ -227,6 +227,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Precio (en céntimos) para quedar en la posición elegida, según las ofertas de otros vendedores. */
     /** Reglas por tramos (como el autopreciador de CardTrader). Si están desactivadas se usa la posición general. */
+    // Suelo por la tendencia de Cardmarket: si el autoprecio queda por debajo, la carta no se toca
+    var ctTrendOn by mutableStateOf(prefs.getBoolean("ct_trend_on", false))
+        private set
+    var ctTrendPct by mutableStateOf(prefs.getInt("ct_trend_pct", 100))
+        private set
+    fun saveCtTrend(on: Boolean, pct: Int) {
+        ctTrendOn = on; ctTrendPct = pct.coerceIn(10, 300)
+        prefs.edit().putBoolean("ct_trend_on", on).putInt("ct_trend_pct", ctTrendPct).apply()
+    }
+    /** Precio mínimo según la tendencia (null si está desactivado o no se sabe la tendencia). */
+    suspend fun ctFloorCents(item: CardTrader.StockItem): Long? =
+        if (!ctTrendOn) null else runCatching { CardTrader.trendCents(ctToken, item) }.getOrNull()?.let { it * ctTrendPct / 100 }
+
     var ctRulesOn by mutableStateOf(prefs.getBoolean("ct_rules_on", false))
         private set
     var ctRules by mutableStateOf(
