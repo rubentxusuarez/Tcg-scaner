@@ -237,8 +237,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("ct_trend_on", on).putInt("ct_trend_pct", ctTrendPct).apply()
     }
     /** Precio mínimo según la tendencia (null si está desactivado o no se sabe la tendencia). */
-    suspend fun ctFloorCents(item: CardTrader.StockItem): Long? =
-        if (!ctTrendOn) null else runCatching { CardTrader.trendCents(ctToken, item) }.getOrNull()?.let { it * ctTrendPct / 100 }
+    suspend fun ctFloorCents(item: CardTrader.StockItem, offers: List<CardTrader.Offer>? = null): Long? {
+        if (!ctTrendOn) return null
+        val trend = runCatching { CardTrader.trendCents(ctToken, item) }.getOrNull()?.let { it * ctTrendPct / 100 }
+        // Si la tendencia de Cardmarket es más baja que lo que se paga en CardTrader, manda CardTrader:
+        // el suelo es el mayor de los dos, para no bajar de precio y perder dinero
+        val ct = offers?.let { ctMedian(it, CardTrader.languageNameOf(item.language), CardTrader.conditionCodeOf(item.condition), item.foil) }
+        return listOfNotNull(trend, ct).maxOrNull()
+    }
+
+    /** Precio típico en CardTrader (mediana de los precios normales del mismo idioma, estado y acabado). */
+    fun ctMedian(offers: List<CardTrader.Offer>, language: String, condition: String, foil: Boolean): Long? {
+        val lv = CardTrader.saneLevels(CardTrader.comparable(offers, language, condition, ctUserId, ctZero, true, foil))
+        return if (lv.isEmpty()) null else lv[lv.size / 2]
+    }
 
     var ctRulesOn by mutableStateOf(prefs.getBoolean("ct_rules_on", false))
         private set

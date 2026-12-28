@@ -361,7 +361,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                         val byPos = LongArray(4) { i -> vm.ctSuggest(offers, lang, cond, i + 1, it.foil) ?: -1L }
                         if (byPos[0] < 0) noMarket++
                         else out += PricePlan(it, byPos, rule?.mode ?: "both", rule?.position ?: vm.ctPosition,
-                            vm.ctFloorCents(it) ?: -1)
+                            vm.ctFloorCents(it, offers) ?: -1)
                     } catch (e: Exception) {
                         noMarket++
                         if (e.message?.contains("Token") == true) break
@@ -874,11 +874,12 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, suggested: Long? 
                         // Tendencia de Cardmarket (foil o normal) como referencia
                         var trend by remember(item.id) { mutableStateOf<Long?>(null) }
                         LaunchedEffect(item.id) { trend = runCatching { CardTrader.trendCents(vm.ctToken, item) }.getOrNull() }
-                        trend?.let { t ->
-                            Text("Tendencia Cardmarket: ${euros(t)}" + if (vm.ctTrendOn) " · suelo ${euros(t * vm.ctTrendPct / 100)}" else "",
-                                color = Muted, style = MaterialTheme.typography.bodySmall)
-                        }
-                        floorState = trend?.let { if (vm.ctTrendOn) it * vm.ctTrendPct / 100 else null }
+                        val median = offers?.let { vm.ctMedian(it, lang, cond, item.foil) }
+                        trend?.let { t -> Text("Tendencia Cardmarket: ${euros(t)}", color = Muted, style = MaterialTheme.typography.bodySmall) }
+                        median?.let { m -> Text("Precio típico en CardTrader: ${euros(m)}", color = Muted, style = MaterialTheme.typography.bodySmall) }
+                        val fl = if (!vm.ctTrendOn) null else listOfNotNull(trend?.let { it * vm.ctTrendPct / 100 }, median).maxOrNull()
+                        fl?.let { Text("Suelo (el mayor): ${euros(it)}", color = Amber, style = MaterialTheme.typography.bodySmall) }
+                        floorState = fl
                     }
                 }
                 Pad(8)
