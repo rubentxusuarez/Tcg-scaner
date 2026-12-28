@@ -251,10 +251,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Precio nuevo para una carta ya a la venta, aplicando las reglas por tramos si están activas
      * (posición del tramo y si puede subir/bajar). null = no se toca.
      */
-    fun ctAutoPrice(offers: List<CardTrader.Offer>, language: String, condition: String, currentCents: Long): Long? {
-        if (!ctRulesOn) return ctSuggest(offers, language, condition)
+    fun ctAutoPrice(offers: List<CardTrader.Offer>, language: String, condition: String, currentCents: Long, foil: Boolean? = null): Long? {
+        if (!ctRulesOn) return ctSuggest(offers, language, condition, foil = foil)
         val rule = ctRuleFor(currentCents) ?: return null
-        val s = ctSuggest(offers, language, condition, rule.position) ?: return null
+        val s = ctSuggest(offers, language, condition, rule.position, foil) ?: return null
         return when {
             rule.mode == "down" && s > currentCents -> null
             rule.mode == "up" && s < currentCents -> null
@@ -262,9 +262,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun ctSuggest(offers: List<CardTrader.Offer>, language: String, condition: String, position: Int = ctPosition): Long? =
+    fun ctSuggest(offers: List<CardTrader.Offer>, language: String, condition: String, position: Int = ctPosition, foil: Boolean? = null): Long? =
         CardTrader.suggest(
-            CardTrader.comparable(offers, language, condition, ctUserId, ctZero, ctStrictLang),
+            CardTrader.comparable(offers, language, condition, ctUserId, ctZero, ctStrictLang, foil),
             position, cents(ctUnderText, 0.01), cents(ctMinText, 0.02),
         )
 

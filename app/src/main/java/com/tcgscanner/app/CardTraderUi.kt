@@ -342,7 +342,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                         if (vm.ctRulesOn && rule == null) continue
                         val lang = CardTrader.languageNameOf(it.language)
                         val cond = CardTrader.conditionCodeOf(it.condition)
-                        val byPos = LongArray(4) { i -> vm.ctSuggest(offers, lang, cond, i + 1) ?: -1L }
+                        val byPos = LongArray(4) { i -> vm.ctSuggest(offers, lang, cond, i + 1, it.foil) ?: -1L }
                         if (byPos[0] < 0) noMarket++
                         else out += PricePlan(it, byPos, rule?.mode ?: "both", rule?.position ?: vm.ctPosition)
                     } catch (e: Exception) {
@@ -809,7 +809,7 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, suggested: Long? 
 
     val lang = CardTrader.languageNameOf(item.language)
     val cond = CardTrader.conditionCodeOf(item.condition)
-    val comparable = offers?.let { CardTrader.comparable(it, lang, cond, vm.ctUserId, vm.ctZero, vm.ctStrictLang) }.orEmpty()
+    val comparable = offers?.let { CardTrader.comparable(it, lang, cond, vm.ctUserId, vm.ctZero, vm.ctStrictLang, item.foil) }.orEmpty()
 
     LaunchedEffect(item.id) {
         offers = try {
@@ -869,11 +869,11 @@ fun CtItemDialog(vm: AppViewModel, item: CardTrader.StockItem, suggested: Long? 
                     offers == null -> Text("Mirando ofertas…", color = Muted, style = MaterialTheme.typography.bodySmall)
                     comparable.isEmpty() -> Text("Sin ofertas de otros vendedores", color = Muted, style = MaterialTheme.typography.bodySmall)
                     else -> {
-                        PositionChips(comparable) { i -> vm.ctSuggest(offers.orEmpty(), lang, cond, i + 1)?.let { c -> setBase(c) } }
+                        PositionChips(comparable) { i -> vm.ctSuggest(offers.orEmpty(), lang, cond, i + 1, item.foil)?.let { c -> setBase(c) } }
                         val rule = if (vm.ctRulesOn) vm.ctRuleFor(item.priceCents) else null
                         TextButton(onClick = {
-                            val s = if (vm.ctRulesOn) vm.ctAutoPrice(offers.orEmpty(), lang, cond, item.priceCents)
-                            else vm.ctSuggest(offers.orEmpty(), lang, cond)
+                            val s = if (vm.ctRulesOn) vm.ctAutoPrice(offers.orEmpty(), lang, cond, item.priceCents, item.foil)
+                            else vm.ctSuggest(offers.orEmpty(), lang, cond, foil = item.foil)
                             if (s != null) setBase(s) else error = "La regla de este tramo no permite cambiar el precio"
                         }) {
                             Text(
@@ -995,7 +995,7 @@ fun CtUploadDialog(
     fun autoprice() {
         var n = 0
         for (r in rows) if (r.include && r.state == "ready") {
-            vm.ctSuggest(r.offers, r.entry.language, r.entry.condition)?.let { r.priceText = centsText(it); n++ }
+            vm.ctSuggest(r.offers, r.entry.language, r.entry.condition, foil = r.entry.foil)?.let { r.priceText = centsText(it); n++ }
         }
         autoMsg = "Autoprecio aplicado a $n (${if (vm.ctZero) "Zero" else "todos"}, ${vm.ctPosition}.ª posición)"
     }
@@ -1014,7 +1014,7 @@ fun CtUploadDialog(
                 } else {
                     it.bp = bp
                     it.offers = CardTrader.offers(vm.ctToken, bp.id, e.foil)
-                    val s = vm.ctSuggest(it.offers, e.language, e.condition)
+                    val s = vm.ctSuggest(it.offers, e.language, e.condition, foil = e.foil)
                     if (s != null) it.priceText = centsText(s)
                     else if (e.card.currency == "EUR" && e.card.price != null) it.priceText = String.format(Locale.US, "%.2f", e.card.price)
                     it.state = "ready"
@@ -1123,7 +1123,7 @@ fun CtUploadDialog(
 @Composable
 private fun UpRow(vm: AppViewModel, it: UpItem, enabled: Boolean) {
     val e = it.entry
-    val comparable = CardTrader.comparable(it.offers, e.language, e.condition, vm.ctUserId, vm.ctZero, vm.ctStrictLang)
+    val comparable = CardTrader.comparable(it.offers, e.language, e.condition, vm.ctUserId, vm.ctZero, vm.ctStrictLang, e.foil)
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         AsyncImage(
             e.card.imageUrl, e.card.name, contentScale = ContentScale.Crop,
@@ -1157,7 +1157,7 @@ private fun UpRow(vm: AppViewModel, it: UpItem, enabled: Boolean) {
                 "uploaded" -> Text("✓ Subida" + if (it.message.isNotBlank()) " (con avisos)" else "", color = Up, style = MaterialTheme.typography.bodySmall)
                 else -> {
                     if (comparable.isEmpty()) Text("Sin ofertas de otros vendedores", color = Muted, style = MaterialTheme.typography.bodySmall)
-                    else PositionChips(comparable) { i -> vm.ctSuggest(it.offers, e.language, e.condition, i + 1)?.let { c -> it.priceText = centsText(c) } }
+                    else PositionChips(comparable) { i -> vm.ctSuggest(it.offers, e.language, e.condition, i + 1, e.foil)?.let { c -> it.priceText = centsText(c) } }
                     OutlinedTextField(
                         it.priceText, { v -> it.priceText = v }, singleLine = true, enabled = enabled,
                         label = { Text("Precio (€)") }, modifier = Modifier.width(140.dp),
@@ -1244,7 +1244,7 @@ private fun CtPickDialog(vm: AppViewModel, row: UpItem, onDismiss: () -> Unit) {
                                 scope.launch {
                                     try {
                                         row.offers = CardTrader.offers(vm.ctToken, bp.id, e.foil)
-                                        vm.ctSuggest(row.offers, e.language, e.condition)?.let { c -> row.priceText = centsText(c) }
+                                        vm.ctSuggest(row.offers, e.language, e.condition, foil = e.foil)?.let { c -> row.priceText = centsText(c) }
                                         row.state = "ready"; row.include = true
                                     } catch (ex: Exception) { row.state = "error"; row.message = ex.message ?: "Error" }
                                 }

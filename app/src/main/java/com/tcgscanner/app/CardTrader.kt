@@ -585,14 +585,15 @@ object CardTrader {
     /** Filtra las ofertas por idioma y estado (si no queda ninguna, devuelve todas). */
     fun comparable(
         offers: List<Offer>, language: String, condition: String, myUserId: Long,
-        zeroOnly: Boolean = false, strictLang: Boolean = false,
+        zeroOnly: Boolean = false, @Suppress("UNUSED_PARAMETER") strictLang: Boolean = true, foil: Boolean? = null,
     ): List<Offer> {
+        // Solo se compara con cartas del mismo idioma y del mismo acabado (foil / no foil)
         val others = offers.filter { myUserId == 0L || it.sellerId != myUserId }
             .filter { !zeroOnly || it.zero }
+            .filter { foil == null || it.foil == foil }
         val langs = languageCandidates(language).map { it.lowercase() }
-        val same = others.filter { it.language.isBlank() || it.language.lowercase() in langs }
-        // strictLang: sin ofertas en tu idioma no se compara con otros idiomas (la carta no se toca)
-        val byLang = if (strictLang) same else same.ifEmpty { others }
+        // Sin ofertas en tu idioma no se compara con otros idiomas (la carta no se toca)
+        val byLang = others.filter { it.language.isBlank() || it.language.lowercase() in langs }
         val conds = conditionCandidates(condition)
         val byCond = byLang.filter { o -> conds.any { it == o.condition.lowercase() } }
         return byCond.ifEmpty { byLang }
