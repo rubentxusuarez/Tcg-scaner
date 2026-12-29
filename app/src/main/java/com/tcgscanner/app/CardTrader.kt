@@ -752,6 +752,24 @@ object CardTrader {
         return o
     }
 
+    /** Crea el producto y devuelve (aviso, id del producto o 0). */
+    suspend fun createWithId(
+        token: String, bp: Bp, game: Game, priceEuros: Double, quantity: Int,
+        condition: String, language: String, foil: Boolean,
+    ): Pair<String, Long> = io {
+        val body = JSONObject()
+            .put("blueprint_id", bp.id)
+            .put("price", Math.round(priceEuros * 100) / 100.0)
+            .put("quantity", quantity)
+            .put("properties", propsFor(bp, game, condition, language, foil))
+        val r = call(token, "POST", "/products", body) as? JSONObject
+        val warnings = r?.opt("warnings")
+        if (r != null && r.optString("result").equals("error", true)) throw CtError("CardTrader rechazó la carta")
+        val id = r?.optJSONObject("resource")?.optLong("id")?.takeIf { it > 0 }
+            ?: r?.optJSONObject("product")?.optLong("id")?.takeIf { it > 0 } ?: r?.optLong("id") ?: 0L
+        (if (warnings is JSONArray && warnings.length() > 0) warnings.toString() else "") to id
+    }
+
     /** Crea el producto en tu inventario. Devuelve un aviso (o "") si todo fue bien; lanza CtError si falla. */
     suspend fun create(
         token: String, bp: Bp, game: Game, priceEuros: Double, quantity: Int,

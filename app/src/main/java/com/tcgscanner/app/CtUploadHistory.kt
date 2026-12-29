@@ -1,6 +1,11 @@
 package com.tcgscanner.app
 
 import android.content.Context
+import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +35,13 @@ import java.util.Locale
 data class CtUpload(
     val time: Long, val name: String, val set: String, val number: String, val qty: Int,
     val price: Double, val language: String, val condition: String, val foil: Boolean, val note: String,
+    val session: Long = 0L,          // inicio de la subida (todas las cartas de una misma subida)
+    val productId: Long = 0L,        // id del producto en CardTrader (para poder deshacer)
+    val blueprintId: Long = 0L,
+    val bpName: String = "",         // nombre de la versión de CardTrader que se usó
+    val binderId: String = "",       // colección o lista de la que salió
+    val card: String = "",           // la carta (JSON) para devolverla a su colección al deshacer
+    val undone: Boolean = false,
 )
 
 /** Historial de lo que se ha subido a CardTrader (se guarda en el móvil, una línea por carta). */
@@ -41,10 +53,32 @@ object CtUploadHistory {
     @Synchronized
     fun add(e: CtUpload) {
         try {
-            val o = JSONObject().put("t", e.time).put("n", e.name).put("s", e.set).put("c", e.number).put("q", e.qty)
-                .put("p", e.price).put("l", e.language).put("k", e.condition).put("f", e.foil).put("w", e.note)
-            file?.appendText(o.toString() + "\n")
+            file?.appendText(toJson(e).toString() + "\n")
         } catch (_: Exception) {}
+    }
+
+    private fun toJson(e: CtUpload) = JSONObject().put("t", e.time).put("n", e.name).put("s", e.set).put("c", e.number).put("q", e.qty)
+        .put("p", e.price).put("l", e.language).put("k", e.condition).put("f", e.foil).put("w", e.note)
+        .put("ss", e.session).put("pid", e.productId).put("b", e.blueprintId).put("bn", e.bpName)
+        .put("bi", e.binderId).put("cj", e.card).put("u", e.undone)
+
+    /** Marca como deshechas (borradas de CardTrader) las subidas indicadas. */
+    @Synchronized
+    fun markUndone(done: Set<Long>) {
+        val all = all().map { if (it.time in done) it.copy(undone = true) else it }.sortedBy { it.time }
+        try { file?.writeText(all.joinToString("") { toJson(it).toString() + "\n" }) } catch (_: Exception) {}
+    }
+
+    /** Subidas agrupadas por sesión (las antiguas, sin sesión, se agrupan si van seguidas: menos de 3 min entre una y otra). */
+    fun sessions(): List<List<CtUpload>> {
+        val list = all().sortedBy { it.time }
+        val out = mutableListOf<MutableList<CtUpload>>()
+        for (u in list) {
+            val last = out.lastOrNull()?.lastOrNull()
+            val same = last != null && (if (u.session > 0 || last.session > 0) u.session == last.session else u.time - last.time < 3 * 60_000)
+            if (same) out.last().add(u) else out.add(mutableListOf(u))
+        }
+        return out.reversed()
     }
 
     @Synchronized
@@ -53,7 +87,9 @@ object CtUploadHistory {
             runCatching {
                 val o = JSONObject(line)
                 CtUpload(o.getLong("t"), o.optString("n"), o.optString("s"), o.optString("c"), o.optInt("q", 1),
-                    o.optDouble("p"), o.optString("l"), o.optString("k"), o.optBoolean("f"), o.optString("w"))
+                    o.optDouble("p"), o.optString("l"), o.optString("k"), o.optBoolean("f"), o.optString("w"),
+                    o.optLong("ss"), o.optLong("pid"), o.optLong("b"), o.optString("bn"), o.optString("bi"),
+                    o.optString("cj"), o.optBoolean("u"))
             }.getOrNull()
         }.sortedByDescending { it.time }
     } catch (_: Exception) { emptyList() }
@@ -63,51 +99,75 @@ object CtUploadHistory {
 }
 
 @Composable
-fun CtUploadHistoryDialog(onDismiss: () -> Unit) {
+fun CtUploadHistoryDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var items by remember { mutableStateOf(CtUploadHistory.all()) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var sessions by remember { mutableStateOf(CtUploadHistory.sessions()) }
+    var open by remember { mutableStateOf<Long?>(sessions.firstOrNull()?.first()?.time) }
+    var undo by remember { mutableStateOf<List<CtUpload>?>(null) }
+    var busy by remember { mutableStateOf<String?>(null) }
     val dayFmt = remember { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()) }
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     fun csv(): String = buildString {
-        append("fecha,hora,cantidad,nombre,edicion,numero,idioma,estado,foil,precio\n")
-        for (i in items) append(
-            "${dayFmt.format(Date(i.time))},${timeFmt.format(Date(i.time))},${i.qty},\"${i.name.replace("\"", "'")}\",${i.set},${i.number}," +
-                "${i.language},${i.condition},${if (i.foil) "si" else "no"},${String.format(Locale.US, "%.2f", i.price)}\n",
-        )
+        append("sesion,fecha,hora,cantidad,nombre,edicion,numero,idioma,estado,foil,precio,version_cardtrader,deshecha\n")
+        sessions.forEachIndexed { si, ses ->
+            for (i in ses) append(
+                "${sessions.size - si},${dayFmt.format(Date(i.time))},${timeFmt.format(Date(i.time))},${i.qty},\"${i.name.replace("\"", "'")}\",${i.set},${i.number}," +
+                    "${i.language},${i.condition},${if (i.foil) "si" else "no"},${String.format(Locale.US, "%.2f", i.price)}," +
+                    "\"${i.bpName.replace("\"", "'")}\",${if (i.undone) "si" else "no"}\n",
+            )
+        }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Historial de subidas a CardTrader") },
         text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                if (items.isEmpty()) Text("Todavía no has subido ninguna carta desde la app.")
-                else {
-                    val total = items.sumOf { it.qty * it.price }
-                    Text("${items.size} subidas · ${items.sumOf { it.qty }} cartas · ${formatPrice(total, "EUR")} en total", fontWeight = FontWeight.Bold)
-                    var lastDay = ""
-                    for (i in items) {
-                        val d = dayFmt.format(Date(i.time))
-                        if (d != lastDay) {
-                            lastDay = d
-                            Text(d, color = Accent.color, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
-                        }
-                        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                if (sessions.isEmpty()) Text("Todavía no has subido ninguna carta desde la app.")
+                busy?.let { Text(it, color = Accent.color, fontWeight = FontWeight.Bold) }
+                sessions.forEachIndexed { si, ses ->
+                    val first = ses.first()
+                    val live = ses.filter { !it.undone }
+                    val expanded = open == first.time
+                    // Cabecera de la subida: fecha, hora, cartas, total y botón de deshacer
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 10.dp)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(Panel)
+                            .clickable { open = if (expanded) null else first.time }.padding(10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("${i.qty}× ${i.name}", fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    listOf(timeFmt.format(Date(i.time)), i.set.uppercase(), i.number, languageLabel(i.language), i.condition, if (i.foil) "Foil" else "")
-                                        .filter { it.isNotBlank() }.joinToString(" · "),
-                                    style = MaterialTheme.typography.labelSmall, color = Muted,
-                                )
+                                Text("Subida ${sessions.size - si} · ${dayFmt.format(Date(first.time))} ${timeFmt.format(Date(first.time))}",
+                                    fontWeight = FontWeight.Bold, color = Accent.color)
+                                Text("${ses.size} cartas distintas · ${ses.sumOf { it.qty }} en total · ${formatPrice(ses.sumOf { it.qty * it.price }, "EUR")}" +
+                                    if (live.size < ses.size) " · ${ses.size - live.size} deshechas" else "",
+                                    style = MaterialTheme.typography.labelSmall, color = Muted)
                             }
-                            Text(formatPrice(i.price, "EUR"), fontWeight = FontWeight.Bold)
+                            Text(if (expanded) "▲" else "▼", color = Muted)
+                        }
+                        if (expanded) {
+                            for (i in ses) Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${i.qty}× ${i.name}", fontWeight = FontWeight.SemiBold,
+                                        textDecoration = if (i.undone) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                                    Text(listOf(timeFmt.format(Date(i.time)), i.set.uppercase(), i.number, languageLabel(i.language), i.condition,
+                                        if (i.foil) "Foil" else "", if (i.undone) "deshecha" else "")
+                                        .filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = Muted)
+                                    if (i.bpName.isNotBlank() && i.bpName != i.name)
+                                        Text("En CardTrader: ${i.bpName}", style = MaterialTheme.typography.labelSmall, color = Muted)
+                                }
+                                Text(formatPrice(i.price, "EUR"), fontWeight = FontWeight.Bold)
+                            }
+                            if (live.isNotEmpty()) TextButton(enabled = busy == null, onClick = { undo = live }) {
+                                Text("↩ Deshacer esta subida (borrar de CardTrader)", color = Down)
+                            }
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = items.isNotEmpty(), onClick = {
+            TextButton(enabled = sessions.isNotEmpty(), onClick = {
                 val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/csv")
                     .putExtra(android.content.Intent.EXTRA_TEXT, csv())
                 context.startActivity(android.content.Intent.createChooser(send, "Compartir historial"))
@@ -115,9 +175,62 @@ fun CtUploadHistoryDialog(onDismiss: () -> Unit) {
         },
         dismissButton = {
             Row {
-                TextButton(enabled = items.isNotEmpty(), onClick = { CtUploadHistory.clear(); items = emptyList() }) { Text("Borrar") }
+                TextButton(enabled = sessions.isNotEmpty() && busy == null, onClick = { CtUploadHistory.clear(); sessions = emptyList() }) { Text("Borrar") }
                 TextButton(onClick = onDismiss) { Text("Cerrar") }
             }
         },
     )
+    undo?.let { list ->
+        var giveBack by remember { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { undo = null },
+            title = { Text("¿Deshacer la subida?") },
+            text = {
+                Column {
+                    Text("Se borrarán de tu stock de CardTrader estas ${list.size} cartas (${list.sumOf { it.qty }} en total). " +
+                        "Si alguna ya se ha vendido o la has cambiado, puede que no se encuentre: te lo dirá.")
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { giveBack = !giveBack }) {
+                        androidx.compose.material3.Checkbox(giveBack, { giveBack = it })
+                        Text("Devolver las cartas a la colección o lista de la que salieron")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    undo = null
+                    scope.launch {
+                        busy = "Buscando las cartas en tu stock…"
+                        val stock = runCatching { CardTrader.stock(vm.ctToken) }.getOrElse { busy = "No se pudo leer el stock: ${it.message}"; return@launch }
+                        val used = HashSet<Long>()
+                        val done = HashSet<Long>()
+                        var missing = 0
+                        for ((n, u) in list.withIndex()) {
+                            busy = "Borrando ${n + 1}/${list.size}…"
+                            val cents = Math.round(u.price * 100)
+                            val hit = stock.firstOrNull { it.id == u.productId && u.productId > 0 }
+                                ?: stock.firstOrNull { it.id !in used && u.blueprintId > 0 && it.blueprintId == u.blueprintId && it.priceCents == cents && it.foil == u.foil }
+                                ?: stock.firstOrNull { it.id !in used && it.name.equals(u.name, true) && it.priceCents == cents && it.foil == u.foil && it.quantity == u.qty }
+                            if (hit == null) { missing++; continue }
+                            try {
+                                // Si el producto tiene más cantidad (se juntó con otro), solo se quita lo que se subió
+                                if (hit.quantity > u.qty) CardTrader.update(vm.ctToken, hit.id, null, hit.quantity - u.qty)
+                                else CardTrader.delete(vm.ctToken, hit.id)
+                                used += hit.id; done += u.time
+                                if (giveBack && u.card.isNotBlank()) runCatching {
+                                    val c = Card.fromJson(org.json.JSONObject(u.card))
+                                    vm.restoreFromCardTrader(c, u.qty, u.foil, u.binderId, u.language, u.condition)
+                                }
+                            } catch (e: Exception) { missing++ }
+                            kotlinx.coroutines.delay(150)
+                        }
+                        CtUploadHistory.markUndone(done)
+                        vm.ctStock = null
+                        sessions = CtUploadHistory.sessions()
+                        busy = "✓ Borradas ${done.size} de ${list.size}" + if (missing > 0) " · $missing no encontradas (mira tu stock en CardTrader)" else ""
+                    }
+                }) { Text("Deshacer", color = Down) }
+            },
+            dismissButton = { TextButton(onClick = { undo = null }) { Text("Cancelar") } },
+        )
+    }
 }

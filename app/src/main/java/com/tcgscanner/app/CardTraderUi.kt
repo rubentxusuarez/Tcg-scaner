@@ -1062,13 +1062,14 @@ fun CtUploadDialog(
             uploading = true
             var ok = 0
             var bad = 0
+            val session = System.currentTimeMillis()
             for (it in rows) {
                 if (!it.include || it.state != "ready") continue
                 val price = parseEuros(it.priceText)
                 val bp = it.bp
                 if (price == null || bp == null) { it.state = "error"; it.message = "Pon un precio válido"; bad++; continue }
                 try {
-                    val warn = CardTrader.create(
+                    val (warn, pid) = CardTrader.createWithId(
                         vm.ctToken, bp, it.entry.card.game, price, it.entry.quantity,
                         it.entry.condition, it.entry.language, it.entry.foil,
                     )
@@ -1076,6 +1077,8 @@ fun CtUploadDialog(
                     CtUploadHistory.add(CtUpload(
                         System.currentTimeMillis(), it.entry.card.name, it.entry.card.setCode, it.entry.card.number,
                         it.entry.quantity, price, it.entry.language, it.entry.condition, it.entry.foil, warn,
+                        session = session, productId = pid, blueprintId = bp.id, bpName = bp.name,
+                        binderId = it.entry.binderId, card = it.entry.card.toJson().toString(),
                     ))
                     ok++
                 } catch (ex: Exception) {

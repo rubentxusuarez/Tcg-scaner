@@ -870,6 +870,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     /** Copia las cartas del mazo a una colección o lista (un solo guardado). Devuelve cuántas cartas. */
+    /** Devuelve a su colección o lista una carta que se había subido a CardTrader (al deshacer la subida). */
+    fun restoreFromCardTrader(card: Card, qty: Int, foil: Boolean, binderId: String, language: String, condition: String) {
+        val bid = if (binderId.isNotBlank() && binders.any { it.id == binderId }) binderId else Binder.MAIN
+        val entry = CollectionEntry(card, qty, foil, System.currentTimeMillis(), bid, card.price, language, condition)
+        val idx = collection.indexOfFirst { it.id == entry.id }
+        if (idx >= 0) collection[idx] = collection[idx].copy(quantity = collection[idx].quantity + qty) else collection.add(0, entry)
+        save()
+    }
+
     /** Añade varias cartas (1 de cada) a una colección o lista. */
     fun addCardsToBinder(cards: List<Card>, binderId: String, foil: Boolean, language: String, condition: String): Int {
         if (isLocked(binderId)) return 0
