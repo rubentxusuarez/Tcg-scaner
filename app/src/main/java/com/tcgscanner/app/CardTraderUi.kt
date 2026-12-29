@@ -1137,7 +1137,7 @@ fun CtUploadDialog(
                 }
                 autoMsg?.let { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall) }
                 if (rows.isEmpty()) Text("No quedan cartas por subir.", color = Muted)
-                LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                LazyColumn(Modifier.heightIn(max = 600.dp)) {
                     items(rows, key = { it.entry.id }) { row -> UpRow(vm, row, enabled = !uploading) }
                 }
             }
@@ -1157,12 +1157,17 @@ fun CtUploadDialog(
 private fun UpRow(vm: AppViewModel, it: UpItem, enabled: Boolean) {
     val e = it.entry
     val comparable = CardTrader.comparable(it.offers, e.language, e.condition, vm.ctUserId, vm.ctZero, vm.ctStrictLang, e.foil)
+    var compare by remember { mutableStateOf(false) }
+    var pickOther by remember { mutableStateOf(false) }
+    if (pickOther) CtPickDialog(vm, it) { pickOther = false }
+    if (compare) CtCompareDialog(vm, it, enabled, onOther = { compare = false; pickOther = true }) { compare = false }
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        // Imagen grande; al tocarla se compara con la versión que se va a subir a CardTrader
         AsyncImage(
             e.card.imageUrl, e.card.name, contentScale = ContentScale.Crop,
-            modifier = Modifier.width(64.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp)).background(Panel2)
-                .then(if (it.include && it.state == "ready") Modifier.border(2.dp, Amber, RoundedCornerShape(6.dp)) else Modifier)
-                .clickable(enabled = enabled && it.state == "ready") { it.include = !it.include },
+            modifier = Modifier.width(104.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(8.dp)).background(Panel2)
+                .then(if (it.include && it.state == "ready") Modifier.border(2.dp, Amber, RoundedCornerShape(8.dp)) else Modifier)
+                .clickable { compare = true },
         )
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
@@ -1178,6 +1183,12 @@ private fun UpRow(vm: AppViewModel, it: UpItem, enabled: Boolean) {
                     .filter { s -> s.isNotBlank() }.joinToString(" · "),
                 color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            it.bp?.let { bp ->
+                if (bp.name != e.card.name || bp.number.isNotBlank()) Text(
+                    "En CardTrader: ${bp.name}" + (if (bp.number.isNotBlank()) " · #${bp.number}" else ""),
+                    color = if (bp.name.contains("(")) Amber else Muted, style = MaterialTheme.typography.labelSmall, maxLines = 2,
+                )
+            }
             when (it.state) {
                 "loading" -> Text("Buscando…", color = Muted, style = MaterialTheme.typography.bodySmall)
                 "notfound" -> {
@@ -1628,4 +1639,48 @@ private fun ZeroDay(
             )
         }
     }
+}
+
+
+/** Tu carta escaneada al lado de la versión de CardTrader que se va a subir, para ver si coinciden. */
+@Composable
+private fun CtCompareDialog(vm: AppViewModel, row: UpItem, enabled: Boolean, onOther: () -> Unit, onDismiss: () -> Unit) {
+    val e = row.entry
+    val bp = row.bp
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${e.quantity}× ${e.card.name}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Tu carta", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        AsyncImage(e.card.imageUrl, e.card.name, contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(8.dp)).background(Panel2))
+                        Text(listOf(e.card.setCode.uppercase(), e.card.number, if (e.foil) "Foil" else "").filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("En CardTrader", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        AsyncImage(bp?.imageUrl?.ifBlank { null }, bp?.name, contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(RoundedCornerShape(8.dp)).background(Panel2))
+                        Text(bp?.let { b -> listOf(b.expCode.uppercase(), b.number).filter { it.isNotBlank() }.joinToString(" · ") } ?: "sin elegir",
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                bp?.let { Text(it.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp)) }
+                Text("Si no es la misma (promo, arte, número…), elige otra versión antes de subir.", color = Muted,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            Row {
+                if (row.state == "ready") TextButton(enabled = enabled, onClick = { row.include = !row.include; onDismiss() }) {
+                    Text(if (row.include) "No subir" else "Subir esta")
+                }
+                TextButton(enabled = enabled && row.state != "uploaded" && vm.ctToken.isNotBlank(), onClick = onOther) { Text("Otra versión…") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
 }
