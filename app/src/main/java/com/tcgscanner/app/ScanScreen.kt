@@ -757,7 +757,8 @@ private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave:
             val navApp = act?.window?.decorView?.let { androidx.core.view.ViewCompat.getRootWindowInsets(it) }
                 ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
             val navHere = WindowInsets.navigationBars.getBottom(density)
-            val navDp = with(density) { maxOf(navApp, navHere).toDp() }
+            // Si el móvil no dice la altura de la barra (pasa en algunos), se deja hueco de sobra: 48 dp
+            val navDp = with(density) { maxOf(navApp, navHere).toDp() }.coerceAtLeast(48.dp)
             Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 12.dp, bottom = navDp + 12.dp)) {
                 val pend = vm.pending.toList()
                 val tileW = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.84f).dp

@@ -1348,7 +1348,7 @@ fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             val nav = act?.window?.decorView?.let { androidx.core.view.ViewCompat.getRootWindowInsets(it) }
                 ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             Column(Modifier.fillMaxSize().padding(
-                top = with(density) { (nav?.top ?: 0).toDp() } + 8.dp, bottom = with(density) { (nav?.bottom ?: 0).toDp() } + 8.dp,
+                top = with(density) { (nav?.top ?: 0).toDp() } + 8.dp, bottom = with(density) { (nav?.bottom ?: 0).toDp() }.coerceAtLeast(48.dp) + 8.dp,
             )) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Cerrar") }
