@@ -364,6 +364,35 @@ object CardTrader {
     }
 
     private val expCodeOf = HashMap<Long, String>()
+    /** Nombre sin el añadido entre paréntesis de CardTrader («Wisdom of Ages (Promo Pack)» → «wisdomofages»). */
+    private fun baseName(s: String) = norm(s.replace(Regex("""\s*\(.*?\)\s*$"""), ""))
+
+    /** Tipo de promo según Scryfall: número acabado en «p» = Promo Pack, en «s» = presentación (prerelease). */
+    private fun promoKind(card: Card): String? {
+        val n = card.number.lowercase()
+        return when {
+            n.endsWith("p") || card.versionLabel.contains("promo pack", true) -> "promo pack"
+            n.endsWith("s") || card.versionLabel.contains("prerelease", true) -> "prerelease"
+            else -> null
+        }
+    }
+
+    /**
+     * Entre varias versiones con el mismo nombre (la normal y las promos), la buena:
+     * mismo número; si no, la del mismo tipo de promo; si la carta no es promo, la que no lleva paréntesis.
+     */
+    private fun pickVersion(card: Card, list: List<Bp>): Bp? {
+        if (list.isEmpty()) return null
+        list.firstOrNull { sameNumber(it.number, card.number) }?.let { return it }
+        val kind = promoKind(card)
+        if (kind != null) list.filter { it.name.contains(kind, true) }.let { if (it.size == 1) return it.first() }
+        // Si la carta es promo y solo hay la normal, no se acepta: mejor elegirla a mano
+        val plain = list.filter { !it.name.contains("(") }
+        if (kind == null && plain.size == 1 && !numberClash(plain.first().number, card.number)) return plain.first()
+        if (list.size == 1 && !numberClash(list.first().number, card.number) && (kind == null || list.first().name.contains(kind, true))) return list.first()
+        return null
+    }
+
     /** Los dos números se conocen y son distintos (sin contar ceros delante ni letras como la «p» de las promos). */
     private fun numberClash(a: String, b: String): Boolean {
         val x = a.filter { it.isDigit() }.trimStart('0'); val y = b.filter { it.isDigit() }.trimStart('0')
@@ -385,7 +414,7 @@ object CardTrader {
                 (card.setName.isNotBlank() && norm(it.name) == norm(card.setName)) ||
                 (hint.length >= 3 && norm(it.name).contains(hint))
         }.take(12)
-        exps.flatMap { e -> blueprints(token, e.id).filter { norm(it.name) == n } }
+        exps.flatMap { e -> blueprints(token, e.id).filter { baseName(it.name) == n } }
             .sortedWith(compareBy({ !it.expCode.equals(card.setCode, true) }, { !sameNumber(it.number, card.number) }))
     }
 
@@ -433,11 +462,9 @@ object CardTrader {
         // Último recurso: mismo nombre dentro de la edición encontrada (solo si es único)
         val n = norm(card.oracleName.ifBlank { card.name })
         if (candidates.isNotEmpty()) {
-            val same = candidates.flatMap { blueprints(token, it.id) }.filter { norm(it.name) == n }
-            // Único con ese nombre, pero solo si el número no contradice (la Promo Pack ECL 406 no es la normal ECL 202)
-            if (same.size == 1 && !numberClash(same.first().number, card.number)) return@io same.first()
-            // Varias con el mismo nombre: se elige por número de coleccionista
-            same.firstOrNull { sameNumber(it.number, card.number) }?.let { return@io it }
+            // Mismo nombre (contando las versiones «(Promo Pack)», «(Prerelease)»…): se elige por número o tipo de promo
+            val same = candidates.flatMap { blueprints(token, it.id) }.filter { baseName(it.name) == n }
+            pickVersion(card, same)?.let { return@io it }
         }
         // Promos y ediciones especiales (PECL, PMH3...): CardTrader suele tenerlas dentro de la edición normal
         if (card.game == Game.MTG) {
@@ -450,10 +477,10 @@ object CardTrader {
                 if (card.apiId.isNotBlank()) bps.firstOrNull { it.scryfallId.equals(card.apiId, true) }?.let { return@io it }
                 card.cardmarketId?.let { cm -> bps.firstOrNull { cm in it.cmIds }?.let { return@io it } }
             }
-            val same = parents.flatMap { blueprints(token, it.id) }.filter { norm(it.name) == n }
-            if (same.size == 1 && !numberClash(same.first().number, card.number)) {
-                AppLog.i("cardtrader", "${card.name} (${card.setCode}): sin edición propia en CardTrader, se usa la normal")
-                return@io same.first()
+            val same = parents.flatMap { blueprints(token, it.id) }.filter { baseName(it.name) == n }
+            pickVersion(card, same)?.let {
+                AppLog.i("cardtrader", "${card.name} (${card.setCode} ${card.number}): se usa «${it.name}» (${it.number})")
+                return@io it
             }
         }
         // Último intento, por el id de Cardmarket (el mismo que usa el CSV de la web) o el de Scryfall:
