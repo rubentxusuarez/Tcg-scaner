@@ -364,6 +364,11 @@ object CardTrader {
     }
 
     private val expCodeOf = HashMap<Long, String>()
+    /** Los dos números se conocen y son distintos (sin contar ceros delante ni letras como la «p» de las promos). */
+    private fun numberClash(a: String, b: String): Boolean {
+        val x = a.filter { it.isDigit() }.trimStart('0'); val y = b.filter { it.isDigit() }.trimStart('0')
+        return x.isNotEmpty() && y.isNotEmpty() && x != y
+    }
     private fun sameNumber(a: String, b: String) =
         a.isNotBlank() && b.isNotBlank() && a.trimStart('0').equals(b.trimStart('0'), true)
 
@@ -429,7 +434,8 @@ object CardTrader {
         val n = norm(card.oracleName.ifBlank { card.name })
         if (candidates.isNotEmpty()) {
             val same = candidates.flatMap { blueprints(token, it.id) }.filter { norm(it.name) == n }
-            if (same.size == 1) return@io same.first()
+            // Único con ese nombre, pero solo si el número no contradice (la Promo Pack ECL 406 no es la normal ECL 202)
+            if (same.size == 1 && !numberClash(same.first().number, card.number)) return@io same.first()
             // Varias con el mismo nombre: se elige por número de coleccionista
             same.firstOrNull { sameNumber(it.number, card.number) }?.let { return@io it }
         }
@@ -445,7 +451,7 @@ object CardTrader {
                 card.cardmarketId?.let { cm -> bps.firstOrNull { cm in it.cmIds }?.let { return@io it } }
             }
             val same = parents.flatMap { blueprints(token, it.id) }.filter { norm(it.name) == n }
-            if (same.size == 1) {
+            if (same.size == 1 && !numberClash(same.first().number, card.number)) {
                 AppLog.i("cardtrader", "${card.name} (${card.setCode}): sin edición propia en CardTrader, se usa la normal")
                 return@io same.first()
             }
