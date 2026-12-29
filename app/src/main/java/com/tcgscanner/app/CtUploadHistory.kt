@@ -191,7 +191,7 @@ fun CtUploadHistoryDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         "Si alguna ya se ha vendido o la has cambiado, puede que no se encuentre: te lo dirá.")
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { giveBack = !giveBack }) {
                         androidx.compose.material3.Checkbox(giveBack, { giveBack = it })
-                        Text("Devolver las cartas a la colección o lista de la que salieron")
+                        Text("Guardar las cartas en una lista nueva («Deshecho CardTrader …») para corregirlas y volver a subirlas sin escanear")
                     }
                 }
             },
@@ -200,6 +200,9 @@ fun CtUploadHistoryDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     undo = null
                     scope.launch {
                         busy = "Buscando las cartas en tu stock…"
+                        val first = list.minOf { it.time }
+                        val listName = "Deshecho CardTrader " + SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(first))
+                        var target: String? = null
                         val stock = runCatching { CardTrader.stock(vm.ctToken) }.getOrElse { busy = "No se pudo leer el stock: ${it.message}"; return@launch }
                         val used = HashSet<Long>()
                         val done = HashSet<Long>()
@@ -216,9 +219,15 @@ fun CtUploadHistoryDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                 if (hit.quantity > u.qty) CardTrader.update(vm.ctToken, hit.id, null, hit.quantity - u.qty)
                                 else CardTrader.delete(vm.ctToken, hit.id)
                                 used += hit.id; done += u.time
-                                if (giveBack && u.card.isNotBlank()) runCatching {
-                                    val c = Card.fromJson(org.json.JSONObject(u.card))
-                                    vm.restoreFromCardTrader(c, u.qty, u.foil, u.binderId, u.language, u.condition)
+                                if (giveBack) {
+                                    // La carta: guardada en el historial o, en subidas antiguas, buscada por edición y número
+                                    val c = runCatching { Card.fromJson(org.json.JSONObject(u.card)) }.getOrNull()
+                                        ?: CardApi.lookup(ScanQuery.ByCode(Game.MTG, "${u.set} ${u.number}", u.set, u.number, "en", u.foil)).firstOrNull()
+                                        ?: CardApi.lookup(ScanQuery.ByCode(Game.ONE_PIECE, u.number)).firstOrNull()
+                                    if (c != null) {
+                                        val id = target ?: vm.addBinder(listName, isList = true, inGame = c.game).id.also { target = it }
+                                        vm.restoreFromCardTrader(c, u.qty, u.foil, id, u.language, u.condition)
+                                    }
                                 }
                             } catch (e: Exception) { missing++ }
                             kotlinx.coroutines.delay(150)
@@ -226,7 +235,8 @@ fun CtUploadHistoryDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         CtUploadHistory.markUndone(done)
                         vm.ctStock = null
                         sessions = CtUploadHistory.sessions()
-                        busy = "✓ Borradas ${done.size} de ${list.size}" + if (missing > 0) " · $missing no encontradas (mira tu stock en CardTrader)" else ""
+                        busy = "✓ Borradas ${done.size} de ${list.size}" + (if (missing > 0) " · $missing no encontradas (mira tu stock en CardTrader)" else "") +
+                            (if (target != null) " · guardadas en la lista «$listName»" else "")
                     }
                 }) { Text("Deshacer", color = Down) }
             },
