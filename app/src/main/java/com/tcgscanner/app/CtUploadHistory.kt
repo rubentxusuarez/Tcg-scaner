@@ -1,6 +1,8 @@
 package com.tcgscanner.app
 
 import android.content.Context
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.aspectRatio
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -109,6 +111,7 @@ fun CtUploadHistoryDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     var open by remember { mutableStateOf<Long?>(sessions.firstOrNull()?.first()?.time) }
     var undo by remember { mutableStateOf<List<CtUpload>?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
+    var gallery by remember { mutableStateOf<List<CtUpload>?>(null) }
     val dayFmt = remember { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()) }
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     fun csv(): String = buildString {
@@ -162,6 +165,7 @@ fun CtUploadHistoryDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                 }
                                 Text(formatPrice(i.price, "EUR"), fontWeight = FontWeight.Bold)
                             }
+                            TextButton(onClick = { gallery = ses }) { Text("🖼 Ver las cartas en imágenes") }
                             if (live.isNotEmpty()) TextButton(enabled = busy == null, onClick = { undo = live }) {
                                 Text("↩ Deshacer esta subida (borrar de CardTrader)", color = Down)
                             }
@@ -184,6 +188,7 @@ fun CtUploadHistoryDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             }
         },
     )
+    gallery?.let { UploadGallery(it) { gallery = null } }
     undo?.let { list ->
         var giveBack by remember { mutableStateOf(true) }
         AlertDialog(
@@ -247,5 +252,65 @@ fun CtUploadHistoryDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { undo = null }) { Text("Cancelar") } },
         )
+    }
+}
+
+
+/** Imagen de una carta subida: la guardada, la de CardTrader o (Magic) la de Scryfall por edición y número. */
+private fun uploadImage(u: CtUpload): String? =
+    runCatching { Card.fromJson(org.json.JSONObject(u.card)).imageUrl }.getOrNull()?.ifBlank { null }
+        ?: CardTrader.meta[u.blueprintId]?.image?.ifBlank { null }
+        ?: if (u.set.isNotBlank() && u.number.isNotBlank() && !u.number.contains("-"))
+            "https://api.scryfall.com/cards/${u.set.lowercase()}/${u.number}?format=image&version=normal" else null
+
+/** Las cartas de una subida en cuadrícula, con su cantidad y precio. Tocar una la amplía. */
+@Composable
+private fun UploadGallery(list: List<CtUpload>, onDismiss: () -> Unit) {
+    var big by remember { mutableStateOf<CtUpload?>(null) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        androidx.compose.material3.Surface(Modifier.fillMaxWidth().padding(8.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.padding(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${list.size} cartas · ${list.sumOf { it.qty }} en total", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) { Text("Cerrar") }
+                }
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    androidx.compose.foundation.lazy.grid.GridCells.Fixed(3), Modifier.heightIn(max = 620.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                ) {
+                    items(list.size) { idx ->
+                        val u = list[idx]
+                        Column(Modifier.clickable { big = u }) {
+                            androidx.compose.foundation.layout.Box {
+                                coil.compose.AsyncImage(uploadImage(u), u.name,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f)
+                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).background(Panel)
+                                        .alpha(if (u.undone) 0.35f else 1f))
+                                Text("${u.qty}×", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f)).padding(horizontal = 6.dp))
+                            }
+                            Text(u.name, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(listOf(u.set.uppercase() + " " + u.number, if (u.foil) "Foil" else "", formatPrice(u.price, "EUR"))
+                                .filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = Muted, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    big?.let { u ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { big = null }) {
+            Column(Modifier.clickable { big = null }, horizontalAlignment = Alignment.CenterHorizontally) {
+                coil.compose.AsyncImage(uploadImage(u), u.name, modifier = Modifier.fillMaxWidth().aspectRatio(63f / 88f)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
+                Text("${u.qty}× ${u.name}" + if (u.bpName.isNotBlank() && u.bpName != u.name) "\nEn CardTrader: ${u.bpName}" else "",
+                    color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(8.dp))
+            }
+        }
     }
 }
