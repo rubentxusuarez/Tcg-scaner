@@ -291,11 +291,19 @@ object CardApi {
     )
 
     private fun mtgByCode(set: String, number: String, lang: String): List<Card> {
-        MtgLocal.byCode(set, number)?.let { return listOf(it) }   // base local: sin internet
-        val base = "https://api.scryfall.com/cards/${enc(set.lowercase())}/${enc(number)}"
-        val o = (if (lang != "en") getJson("$base/$lang") as? JSONObject else null)
-            ?: getJson(base) as? JSONObject
-        return listOfNotNull(o?.let { mtgCard(it) })
+        // Las promos (Promo Pack, presentación…) llevan impreso el código de la edición normal (p. ej. «ECL 406»),
+        // pero Scryfall a veces las tiene en la edición de promos («PECL») o con una «p» al final del número.
+        // Se prueban esas variantes antes de rendirse, para no acabar en la versión normal por el nombre.
+        val s = set.lowercase()
+        val tries = listOf(s to number, ("p$s") to number, s to "${number}p", ("p$s") to "${number}p").distinct()
+        for ((ts, tn) in tries) MtgLocal.byCode(ts, tn)?.let { return listOf(it) }   // base local: sin internet
+        for ((ts, tn) in tries) {
+            val base = "https://api.scryfall.com/cards/${enc(ts)}/${enc(tn)}"
+            val o = (if (lang != "en") getJson("$base/$lang") as? JSONObject else null)
+                ?: getJson(base) as? JSONObject
+            if (o != null && o.optString("object") == "card") return listOf(mtgCard(o))
+        }
+        return emptyList()
     }
 
     private fun mtgFuzzy(name: String): List<Card> {
