@@ -352,7 +352,10 @@ private fun Scanner(vm: AppViewModel) {
             } else if (autoAdd) {
                 val lang = vm.scanLang[game] ?: detectedLanguage(q) ?: vm.lastLanguage(game)
                 // Edición fijada en el escáner: se usa esa impresión si existe
-                val pick = if (vm.scanSet[game] == null || vm.matchesScanSet(cards.first())) cards.first()
+                val promoPick = if ((q as? ScanQuery.ByCode)?.promoHint == true && vm.scanSet[game] == null)
+                    runCatching { CardApi.versions(cards.first()) }.getOrDefault(emptyList()).firstOrNull { it.key.contains(":cm") } else null
+                val pick = if (promoPick != null) promoPick
+                    else if (vm.scanSet[game] == null || vm.matchesScanSet(cards.first())) cards.first()
                     else cards.firstOrNull { vm.matchesScanSet(it) }
                         ?: runCatching { CardApi.versions(cards.first()) }.getOrDefault(emptyList()).firstOrNull { vm.matchesScanSet(it) }
                         ?: cards.first()
@@ -609,6 +612,9 @@ private fun ConfirmPanel(
         versions = (found.cards + all).distinctBy { it.key }
         // Edición fijada en el escáner: queda seleccionada esa versión
         if (vm.scanSet[first.game] != null) versions.indexOfFirst { vm.matchesScanSet(it) }.takeIf { it >= 0 }?.let { selected = it }
+        // Sello de promo leído en la carta (One Piece): se elige la versión promo de Cardmarket
+        else if ((found.query as? ScanQuery.ByCode)?.promoHint == true)
+            versions.indexOfFirst { it.key.contains(":cm") }.takeIf { it >= 0 }?.let { selected = it }
         loadingVersions = false
     }
 

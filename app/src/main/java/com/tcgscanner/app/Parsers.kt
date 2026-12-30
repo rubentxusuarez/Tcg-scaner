@@ -16,6 +16,7 @@ sealed class ScanQuery {
         val number: String = "",
         val lang: String = "en",
         val foil: Boolean = false,   // en Magic, la estrella ★ junto a la edición indica foil
+        val promoHint: Boolean = false,   // One Piece: la carta lleva sello de promo («4th Anniversary», «Winner»…)
     ) : ScanQuery() {
         override val key get() = "${game.name}:code:$code:$set:$number:$lang"
         override val label get() = code
@@ -184,9 +185,11 @@ object Parsers {
 
     private fun parseOnePiece(raw: String): ScanQuery? {
         val text = fixLetterO(raw.uppercase())
+        // Sellos de las versiones promo: la app elegirá esa versión (de Cardmarket) en vez de la normal
+        val promo = Regex("""ANNIVERSARY|ANNIVERSAR|WINNER|FINALIST|JUDGE|CHAMPION|PRE-?RELEASE|TOURNAMENT|STORE\s?(EVENT|TOURNAMENT)""").containsMatchIn(text)
         OP_CODE.find(text)?.let {
             val code = "${it.groupValues[1]}${it.groupValues[2]}-${it.groupValues[3]}"
-            return ScanQuery.ByCode(Game.ONE_PIECE, code)
+            return ScanQuery.ByCode(Game.ONE_PIECE, code, promoHint = promo)
         }
         OP_PROMO.find(text)?.let {
             return ScanQuery.ByCode(Game.ONE_PIECE, "${it.groupValues[1]}-${it.groupValues[2]}")
