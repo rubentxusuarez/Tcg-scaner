@@ -705,12 +705,13 @@ private fun ConfirmPanel(
                 Text("$qty", fontWeight = FontWeight.Bold)
                 TextButton(onClick = { qty++ }) { Text("+") }
             }
+            // Descartar a la izquierda y confirmar a la derecha
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onSkip, modifier = Modifier.weight(1f)) { Text("Descartar") }
                 Button(
                     onClick = { confirmOnce(CollectionEntry(card, qty, foil, 0L, "", null, language, condition)) },
                     modifier = Modifier.weight(1f),
                 ) { Text("Confirmar carta") }
-                OutlinedButton(onClick = onSkip, modifier = Modifier.weight(1f)) { Text("Descartar") }
             }
         }
     }
