@@ -102,6 +102,7 @@ sealed class ScanStatus {
 
 class ScanTracker {
     var pendingKey = ""
+    var pendingFoil = false
     var pendingCount = 0
     var ignoreKey = ""
     var ignoreUntil = 0L
@@ -310,12 +311,15 @@ private fun Scanner(vm: AppViewModel) {
                 }
             }
         }
-        val q = found ?: return
+        var q = found ?: return
         val now = SystemClock.elapsedRealtime()
         if (q.key == tracker.ignoreKey && now < tracker.ignoreUntil) return
-        if (q.key == tracker.pendingKey) tracker.pendingCount++ else {
-            tracker.pendingKey = q.key; tracker.pendingCount = 1
+        val frameFoil = (q as? ScanQuery.ByCode)?.foil == true
+        if (q.key == tracker.pendingKey) { tracker.pendingCount++; tracker.pendingFoil = tracker.pendingFoil || frameFoil } else {
+            tracker.pendingKey = q.key; tracker.pendingCount = 1; tracker.pendingFoil = frameFoil
         }
+        // Basta con que la estrella del foil se lea en una de las lecturas
+        if (tracker.pendingFoil && q is ScanQuery.ByCode && !q.foil) q = q.copy(foil = true)
         // Por código bastan 2 lecturas iguales; por nombre (más fácil de confundir con texto cualquiera), 3
         if (tracker.pendingCount < (if (q is ScanQuery.ByName) 3 else 2)) return
 

@@ -83,7 +83,11 @@ object Parsers {
     private val MTG_SET_LANG = Regex(
         """(?:^|\s)([A-Z0-9]{3,5})(?:\s*([^A-Z0-9\s]{1,2})\s*|\s+)(EN|ES|SP|FR|DE|IT|PT|JA|JP|KO|KR|RU|ZHS|ZHT|CS|CT|PH)\b"""
     )
-    private val FOIL_MARKS = setOf('★', '☆', '✦', '✧', '*', '+', '✱', '✶', '✪')
+    private val FOIL_MARKS = setOf('★', '☆', '✦', '✧', '*', '+', '✱', '✶', '✪', '#', '%', '&', '¥', '×', '⁎', '∗', '❋', '✳')
+    // El OCR también lee la estrella como una letra o cifra pegada: «ECLXEN», «ECL K EN», «ECL4EN»
+    private val MTG_SET_STAR_LETTER = Regex(
+        """(?:^|\s)([A-Z0-9]{3,4})\s?([XKYTW4]|TT)\s?(EN|ES|SP|FR|DE|IT|PT|JA|JP|KO|KR|RU|ZHS|ZHT|CS|CT|PH)\b"""
+    )
     private val MTG_TYPED = Regex("""(?i)^([a-z0-9]{3,5})\s*[ /#-]\s*(\d{1,4}[a-z]?)$""")
 
     private fun parseMtg(lines: List<OcrLine>): List<ScanQuery> {
@@ -109,13 +113,23 @@ object Parsers {
         for (line in lines.sortedByDescending { it.top }) {
             val t = line.text.uppercase()
             if (setCode == null) {
+                val known = knownMtgSets
                 for (m in MTG_SET_LANG.findAll(t)) {
                     val code = m.groupValues[1]
-                    val known = knownMtgSets
                     if (code.any { it.isLetter() } && code !in NOT_SETS && (known.isEmpty() || code in known)) {
                         setCode = code
                         lang = scryfallLang(m.groupValues[3])
                         foil = m.groupValues[2].any { it in FOIL_MARKS }
+                        break
+                    }
+                }
+                // Estrella leída como letra: solo si la edición (sin esa letra) existe de verdad
+                if (setCode == null && known.isNotEmpty()) for (m in MTG_SET_STAR_LETTER.findAll(t)) {
+                    val code = m.groupValues[1]
+                    if (code.any { it.isLetter() } && code !in NOT_SETS && code in known) {
+                        setCode = code
+                        lang = scryfallLang(m.groupValues[3])
+                        foil = true
                         break
                     }
                 }
