@@ -161,8 +161,9 @@ object Parsers {
 
     // ------------------------------------------------------------ One Piece
 
-    private val OP_CODE = Regex("""\b(OP|ST|EB|PRB|UP)\s?(\d{2})\s?[-–]\s?(\d{3})\b""")
-    private val OP_PROMO = Regex("""\b(UP|P)\s?[-–]\s?(\d{3})\b""")
+    // Detrás del número va pegada la rareza («OP14-083UC»): basta con que no siga otra cifra
+    private val OP_CODE = Regex("""\b(OP|ST|EB|PRB|UP)\s?(\d{2})\s?[-–—_.]\s?(\d{3})(?!\d)""")
+    private val OP_PROMO = Regex("""\b(UP|P)\s?[-–—_.]\s?(\d{3})(?!\d)""")
 
     // Las cartas DON!! no llevan código: solo "DON!! CARD"
     private val OP_DON = Regex("""D[O0]N\s*[!I1L|]{0,3}\s*C\s*A\s*R\s*D""")
@@ -181,7 +182,12 @@ object Parsers {
     }
 
     /** El OCR suele leer la O de "OP" como un cero. */
-    private fun fixLetterO(s: String) = s.replace(Regex("""\b0P(?=\s?\d)"""), "OP")
+    private fun fixLetterO(s: String) = s.replace(Regex("""\b0P(?=\s?[\dO])"""), "OP")
+        // y dentro del código confunde cifras con letras: «OP14-O83», «OP1A-083», «0P14-0B3»
+        .replace(Regex("""\b(OP|ST|EB|PRB)\s?([0-9OIL]{2})\s?([-–—_.])\s?([0-9OILBS]{3})""")) { m ->
+            fun d(x: String) = x.map { c -> when (c) { 'O' -> '0'; 'I', 'L' -> '1'; 'B' -> '8'; 'S' -> '5'; else -> c } }.joinToString("")
+            m.groupValues[1] + d(m.groupValues[2]) + "-" + d(m.groupValues[4])
+        }
 
     // -------------------------------------------------------------- Lorcana
 
