@@ -102,7 +102,7 @@ fun HomeScreen(vm: AppViewModel) {
                                 gear = false
                                 runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(APK_URL))) }
                             })
-                        DropdownMenuItem(text = { Text("Copia de seguridad y actualizaciones") },
+                        DropdownMenuItem(text = { Text("Copia de seguridad") },
                             onClick = { gear = false; settings = true })
                         DropdownMenuItem(text = { Text("Base de cartas (descargadas)") },
                             onClick = { gear = false; vm.showBase = true })

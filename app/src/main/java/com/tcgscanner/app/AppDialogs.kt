@@ -181,7 +181,6 @@ fun BackupDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val request = rememberBackupAccessRequest(vm)
     val scope = rememberCoroutineScope()
-    var checking by remember { mutableStateOf(false) }
     val pickNew = rememberFolderPicker { uri ->
         scope.launch { Toast.makeText(context, vm.setBackupFolder(uri, restore = false), Toast.LENGTH_LONG).show() }
     }
@@ -215,14 +214,6 @@ fun BackupDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 Pad(8)
                 Text("Versión", fontWeight = FontWeight.Bold)
                 Text("Build ${Updater.currentBuild} · ${BuildConfig.VERSION_NAME}", color = Muted)
-                TextButton(enabled = !checking, onClick = {
-                    checking = true
-                    vm.checkUpdates { found ->
-                        checking = false
-                        if (found) onDismiss()
-                        else Toast.makeText(context, "Ya tienes la última versión", Toast.LENGTH_SHORT).show()
-                    }
-                }) { Text(if (checking) "Comprobando…" else "Buscar actualizaciones") }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
@@ -493,7 +484,7 @@ private val HELP: List<Pair<String, String>> = listOf(
     "Base de cartas en el móvil" to
         "⚙ → «Base de cartas (descargadas)»: muestra qué juegos tienes descargados. Con la base el escaneo es mucho más rápido y funciona sin internet. Al abrir la app te avisa si hay cartas, ediciones o mazos nuevos, y tú eliges «Descargar ahora» o «Más tarde». Solo se baja lo que falta.",
     "Copia de seguridad y actualizaciones" to
-        "⚙ → «Copia de seguridad y actualizaciones»: activa la copia automática en Documentos/TCGScanner (sobrevive a desinstalar) y comprueba si hay una versión nueva de la app.",
+        "⚙ → «Copia de seguridad»: activa la copia automática en Documentos/TCGScanner (sobrevive a desinstalar) y muestra la build instalada.",
     "Precios" to
         "⚙ → «Precios»: elige si el precio de referencia es el de Cardmarket o el mínimo de CardTrader Zero.",
     "Partida (contador de vida y puntos)" to
