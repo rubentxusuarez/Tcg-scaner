@@ -86,6 +86,22 @@ fun HomeScreen(vm: AppViewModel) {
                 Box {
                     IconButton(onClick = { gear = true }) { Icon(Icons.Default.Settings, "Ajustes") }
                     DropdownMenu(expanded = gear, onDismissRequest = { gear = false }) {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        DropdownMenuItem(text = { Text("🔄 Buscar actualizaciones (tienes la build ${Updater.currentBuild})") },
+                            onClick = {
+                                gear = false
+                                android.widget.Toast.makeText(ctx, "Comprobando…", android.widget.Toast.LENGTH_SHORT).show()
+                                vm.checkUpdates { found ->
+                                    if (!found) android.widget.Toast.makeText(ctx,
+                                        "No hay una build nueva (o no se pudo comprobar). Si crees que sí, usa «Descargar la última versión».",
+                                        android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            })
+                        DropdownMenuItem(text = { Text("⬇ Descargar la última versión (navegador)") },
+                            onClick = {
+                                gear = false
+                                runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(APK_URL))) }
+                            })
                         DropdownMenuItem(text = { Text("Copia de seguridad y actualizaciones") },
                             onClick = { gear = false; settings = true })
                         DropdownMenuItem(text = { Text("Base de cartas (descargadas)") },
