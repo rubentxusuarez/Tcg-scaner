@@ -121,7 +121,9 @@ object CardApi {
             Game.LORCANA -> GamesLocal.byCode(Game.LORCANA, q.number, q.set).ifEmpty { lorcanaByCode(q.set, q.number) }
             Game.RIFTBOUND -> GamesLocal.byCode(Game.RIFTBOUND, q.code).ifEmpty { riftboundByCode(q.code) }
             Game.DBFW -> dbfwByCode(q.code)
-            Game.POKEMON -> pokemonByCode(q.set, q.number, q.code.substringAfter('/', ""))
+            Game.POKEMON -> GamesLocal.pokemonByCode(q.set, q.number, q.code.substringAfter('/', ""))
+                .let { local -> if (local.isEmpty()) emptyList() else pkFull(local.take(6)) }
+                .ifEmpty { pokemonByCode(q.set, q.number, q.code.substringAfter('/', "")) }
         }
         is ScanQuery.ByName -> searchByName(q.game, q.name, fuzzy = true)
     }
@@ -152,6 +154,7 @@ object CardApi {
             Game.LORCANA -> (getJson("https://api.lorcast.com/v0/sets/${enc(set.code)}/cards") as? JSONArray)
                 .objects().map { lorcanaCard(it) }
             Game.RIFTBOUND -> riftboundPaged("https://api.riftcodex.com/cards?set_id=${enc(set.code)}&sort=collector_number&size=100", 6)
+            Game.POKEMON -> pokemonSetCardsBrief(set.code)
             else -> emptyList()
         }
     }
@@ -249,7 +252,26 @@ object CardApi {
 
     private fun pokemonSetList(): List<JSONObject> {
         pkSets?.let { return it }
-        return (getJson("$TCGDEX/sets") as? JSONArray).objects().also { if (it.isNotEmpty()) pkSets = it }
+        // TCGdex también trae las ediciones de Pokémon TCG Pocket (el juego de móvil): fuera
+        val pocket = (getJson("$TCGDEX/series/tcgp") as? JSONObject)?.optJSONArray("sets").objects()
+            .map { it.optString("id") }.toSet()
+        return (getJson("$TCGDEX/sets") as? JSONArray).objects()
+            .filter { it.optString("id") !in pocket }
+            .also { if (it.isNotEmpty()) pkSets = it }
+    }
+
+    /** Abreviatura impresa y total oficial de una edición ya consultada (para la base local). */
+    fun pokemonSetMeta(setId: String): Pair<String, Int> =
+        (pkAbbr[setId] ?: "") to (pkSets?.firstOrNull { it.optString("id") == setId }?.optJSONObject("cardCount")?.optInt("official") ?: 0)
+
+    fun pokemonRememberAbbr(setId: String, abbr: String) { if (abbr.isNotBlank()) pkAbbr[setId] = abbr }
+
+    /** Cartas de una edición sin precio (una sola consulta), para guardarlas en la base local. */
+    private fun pokemonSetCardsBrief(setId: String): List<Card> {
+        val o = getJson("$TCGDEX/sets/${enc(setId)}") as? JSONObject ?: return emptyList()
+        o.optJSONObject("abbreviation")?.optString("official")?.takeIf { it.isNotBlank() }?.let { pkAbbr[setId] = it }
+        val name = o.optString("name")
+        return o.optJSONArray("cards").objects().map { pokemonCard(it, name).copy(setCode = setId, setName = name) }
     }
 
     private fun pkSetName(id: String) = pokemonSetList().firstOrNull { it.optString("id") == id }?.optString("name").orEmpty()

@@ -9,11 +9,43 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
 
-/** Base local de One Piece, Lorcana y Riftbound: un fichero por edición, para descargar solo lo que falta. */
+/** Base local de One Piece, Lorcana, Riftbound y Pokémon: un fichero por edición, para descargar solo lo que falta. */
 object GamesLocal {
     private lateinit var dir: File
     private lateinit var prefs: android.content.SharedPreferences
-    val games = listOf(Game.ONE_PIECE, Game.LORCANA, Game.RIFTBOUND)
+    val games = listOf(Game.ONE_PIECE, Game.LORCANA, Game.RIFTBOUND, Game.POKEMON)
+
+    // Pokémon: por edición, la abreviatura impresa («PAL») y el total oficial (lo que va tras la barra)
+    private val pkMeta = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Int>>()
+    private val pkMetaFile get() = File(dir, "pokemon_meta.json")
+
+    private fun loadPkMeta() {
+        runCatching {
+            if (!pkMetaFile.exists()) return
+            val o = org.json.JSONObject(pkMetaFile.readText())
+            o.keys().forEach { k ->
+                val v = o.getJSONObject(k)
+                pkMeta[k] = v.optString("abbr") to v.optInt("official")
+                CardApi.pokemonRememberAbbr(k, v.optString("abbr"))
+            }
+        }
+    }
+
+    private fun savePkMeta() {
+        val o = org.json.JSONObject()
+        pkMeta.forEach { (k, v) -> o.put(k, org.json.JSONObject().put("abbr", v.first).put("official", v.second)) }
+        runCatching { pkMetaFile.writeText(o.toString()) }
+    }
+
+    /** Pokémon por lo impreso abajo (abreviatura opcional, número y total) en la base local. */
+    fun pokemonByCode(abbr: String, number: String, total: String): List<Card> {
+        if (pkMeta.isEmpty()) return emptyList()
+        val tot = total.takeIf { t -> t.isNotEmpty() && t.all { it.isDigit() } }?.toIntOrNull()
+        var ids = pkMeta.filter { (_, m) -> tot == null || m.second == tot }.keys.toList()
+        if (abbr.isNotBlank()) ids = ids.filter { pkMeta[it]?.first.equals(abbr, true) }.ifEmpty { if (tot != null) ids else emptyList() }
+        val nums = listOf(number, number.padStart(3, '0'), number.padStart(2, '0'), number.trimStart('0')).distinct().map { it.lowercase() }
+        return ids.flatMap { id -> nums.firstNotNullOfOrNull { n -> index["POKEMON|${id.lowercase()}|$n"] }.orEmpty() }
+    }
 
     var busy by mutableStateOf(false)
         private set
@@ -43,6 +75,7 @@ object GamesLocal {
 
     private fun keyOf(c: Card): String = when (c.game) {
         Game.LORCANA -> "LORCANA|${c.setCode.lowercase()}|${c.number.lowercase()}"
+        Game.POKEMON -> "POKEMON|${c.setCode.lowercase()}|${c.number.lowercase()}"
         else -> "${c.game.name}|${c.number.lowercase()}"
     }
 
@@ -50,6 +83,7 @@ object GamesLocal {
     val savedAt: Long get() = prefs.getLong("savedAt", 0L)
 
     private fun load() {
+        loadPkMeta()
         try {
             val map = HashMap<String, MutableList<Card>>()
             val cards = HashMap<Game, Int>()
@@ -115,6 +149,7 @@ object GamesLocal {
                     if (f.exists() && i >= 2) return@forEachIndexed
                     status = "${g.label}: edición ${i + 1}/${sets.size}"
                     val cards = CardApi.rawSetCards(set)
+                    if (g == Game.POKEMON) { pkMeta[set.code] = CardApi.pokemonSetMeta(set.code); savePkMeta() }
                     if (cards.isNotEmpty()) {
                         val arr = JSONArray()
                         cards.forEach { arr.put(it.toJson()) }
