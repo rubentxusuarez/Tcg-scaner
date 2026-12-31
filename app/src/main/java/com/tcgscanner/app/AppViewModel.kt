@@ -998,13 +998,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Data(emptyList(), emptyList(), emptyList(), emptyList())
     }
 
+    private var splashLogged = false
+
     /** Guarda las imágenes de las cartas más valiosas de cada juego para el abanico de la pantalla de carga. */
     private fun saveSplashCards() {
-        val withImg = collection.filter { !it.card.imageUrl.isNullOrBlank() && it.card.game in Game.visible }
-            .sortedByDescending { it.card.price ?: 0.0 }
-        val picks = withImg.distinctBy { it.card.game }.toMutableList()
-        for (e in withImg) { if (picks.size >= 5) break; if (picks.none { it.card.imageUrl == e.card.imageUrl }) picks += e }
-        val urls = picks.take(5).map { it.card.imageUrl.orEmpty() }
+        // Primero la colección; si está vacía o tiene pocas cartas con imagen, también el lote escaneado y los mazos
+        val all = collection.map { it.card } + pending.map { it.card } + decks.flatMap { d -> d.cards.map { it.card } }
+        val withImg = all.filter { !it.imageUrl.isNullOrBlank() && it.game in Game.visible }
+            .distinctBy { it.imageUrl }.sortedByDescending { it.price ?: 0.0 }
+        val picks = withImg.distinctBy { it.game }.toMutableList()
+        for (c in withImg) { if (picks.size >= 5) break; if (picks.none { it.imageUrl == c.imageUrl }) picks += c }
+        val urls = picks.take(5).map { it.imageUrl.orEmpty() }
+        if (urls.isEmpty() && !splashLogged.also { splashLogged = true }) AppLog.i("app", "Abanico de la pantalla de carga: no hay cartas con imagen en la colección, el lote ni los mazos")
         prefs.edit().putString("splash_cards", urls.joinToString("\n")).apply()
         if (urls.isNotEmpty()) SplashCards.save(getApplication(), urls)
     }

@@ -245,7 +245,10 @@ fun SetCardsScreen(vm: AppViewModel, set: SetInfo, startDrop: String? = null) {
         val list = cards
         when {
             list == null -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = Amber)
-            list.isEmpty() -> EmptyState("No se han podido cargar las cartas de esta edición.")
+            list.isEmpty() -> EmptyState(
+                if (set.game == Game.PALWORLD) "CardTrader todavía no tiene cartas de esta edición (suele pasar con las que aún no han salido). Vuelve a mirar más adelante."
+                else "No se han podido cargar las cartas de esta edición."
+            )
             else -> {
                 val f = filter.trim().lowercase()
                 val dropNums = drop?.let { d -> SecretLair.drops.orEmpty().firstOrNull { it.name == d && it.set.equals(set.code, true) }?.numbers }
