@@ -191,7 +191,8 @@ object CardApi {
             Game.LORCANA -> lorcanaSearch(name).filter { (it.oracleName.ifBlank { it.name }) == name }
             Game.RIFTBOUND -> riftboundList(getJson("https://api.riftcodex.com/cards/name?exact=${enc(name)}&size=50"))
             Game.DBFW -> dbfwByCode(card.number)
-            Game.POKEMON -> pokemonSearch(name).filter { it.name.equals(name, true) }.ifEmpty { listOf(card) }
+            Game.POKEMON -> pokemonSearch(name, 0).filter { it.name.equals(name, true) }.take(40).let { pkFull(it) }
+                .let { l -> if (l.none { it.key == card.key }) pkFull(listOf(card)) + l else l }
         })
         val all = (found + Cardmarket.extraVersions(card, found + card)).distinctBy { it.key }
         // La carta de partida siempre la primera
@@ -299,11 +300,30 @@ object CardApi {
         val o = getJson("$TCGDEX/sets/${enc(setId)}") as? JSONObject ?: return emptyList()
         o.optJSONObject("abbreviation")?.optString("official")?.takeIf { it.isNotBlank() }?.let { pkAbbr[setId] = it }
         val name = o.optString("name")
-        return o.optJSONArray("cards").objects().map { pokemonCard(it, name) }
+        return pkFull(o.optJSONArray("cards").objects().map { pokemonCard(it, name) })
     }
 
-    private fun pokemonSearch(name: String): List<Card> =
-        (getJson("$TCGDEX/cards?name=${enc(name)}") as? JSONArray).objects().take(80).map { pokemonCard(it) }
+    private fun pokemonSearch(name: String, full: Int = 40): List<Card> {
+        val brief = (getJson("$TCGDEX/cards?name=${enc(name)}") as? JSONArray).objects().take(80).map { pokemonCard(it) }
+        return pkFull(brief.take(full)) + brief.drop(full)
+    }
+
+    // Las listas de TCGdex no traen precio: se pide cada carta completa (en paralelo y guardada en memoria)
+    private val pkCache = java.util.concurrent.ConcurrentHashMap<String, Card>()
+    private val pkPool by lazy { java.util.concurrent.Executors.newFixedThreadPool(12) }
+
+    private fun pkFull(cards: List<Card>): List<Card> {
+        val jobs = cards.map { c ->
+            pkCache[c.apiId]?.let { hit -> java.util.concurrent.CompletableFuture.completedFuture<Card?>(hit) }
+                ?: java.util.concurrent.CompletableFuture.supplyAsync({
+                    runCatching { pokemonCardById(c.apiId) }.getOrNull()?.also { pkCache[c.apiId] = it }
+                }, pkPool)
+        }
+        return cards.mapIndexed { i, c ->
+            val f = runCatching { jobs[i].get(25, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
+            f?.let { it.copy(setName = it.setName.ifBlank { c.setName }) } ?: c
+        }
+    }
 
     /** Abreviatura impresa de una edición («PAL»), pedida una vez y guardada. */
     private fun pkAbbrOf(setId: String): String = pkAbbr[setId] ?: run {
