@@ -74,14 +74,17 @@ class TcgApp : Application(), ImageLoaderFactory {
         // se vuelve a la letra normal, sin fondos ni abanico de cartas, para que pueda abrir.
         // Si falla dos veces seguidas, también se empieza la partida del contador de nuevo.
         val boot = getSharedPreferences("boot", MODE_PRIVATE)
-        val fails = boot.getInt("fails", 0) + if (boot.getBoolean("starting", false)) 1 else 0
-        if (boot.getBoolean("starting", false)) {
+        // Solo cuenta como arranque fallido si la app se CAYÓ al abrir (no si se cerró antes de 8 s, que es normal:
+        // abrir y salir enseguida, instalar una actualización…). Antes eso borraba el abanico de cartas y los fondos.
+        val crashedOnBoot = boot.getBoolean("starting", false) && boot.getBoolean("crashed", false)
+        val fails = if (crashedOnBoot) boot.getInt("fails", 0) + 1 else 0
+        if (crashedOnBoot) {
             AppLog.i("app", "El arranque anterior falló ($fails): modo seguro (letra y fondos por defecto)")
             getSharedPreferences("look", MODE_PRIVATE).edit().clear().commit()
             getSharedPreferences("settings", MODE_PRIVATE).edit().remove("splash_cards").commit()
             if (fails >= 2) getSharedPreferences("life", MODE_PRIVATE).edit().clear().commit()
         }
-        boot.edit().putBoolean("starting", true).putInt("fails", fails).commit()
+        boot.edit().putBoolean("starting", true).putBoolean("crashed", false).putInt("fails", fails).commit()
         safe("Cardmarket") { Cardmarket.init(this) }
         safe("base de Magic") { MtgLocal.init(this) }
         safe("base de juegos") { GamesLocal.init(this) }

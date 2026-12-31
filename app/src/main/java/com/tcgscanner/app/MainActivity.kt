@@ -164,6 +164,11 @@ fun App(vm: AppViewModel = viewModel()) {
 /** Guarda el último error que cerró la app en last_crash.txt. */
 class CrashLog(private val ctx: android.content.Context, private val next: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
     override fun uncaughtException(t: Thread, e: Throwable) {
+        // Si la app se cae mientras arranca, se apunta para que el siguiente arranque use el modo seguro
+        runCatching {
+            val boot = ctx.getSharedPreferences("boot", android.content.Context.MODE_PRIVATE)
+            if (boot.getBoolean("starting", false)) boot.edit().putBoolean("crashed", true).commit()
+        }
         runCatching {
             val sw = java.io.StringWriter()
             e.printStackTrace(java.io.PrintWriter(sw))

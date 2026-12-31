@@ -432,6 +432,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val g = collection.filter { it.binderId == b.id }.groupingBy { it.card.game }.eachCount().maxByOrNull { it.value }?.key ?: Game.MTG
             binders[i] = b.copy(game = g.name)
         }
+        // El abanico de la pantalla de carga se rehace siempre al cargar (por si se había borrado)
+        runCatching { saveSplashCards() }
     }
 
     private fun parseData(o: JSONObject): Data {
