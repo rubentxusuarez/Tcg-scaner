@@ -46,7 +46,36 @@ object Parsers {
             Game.LORCANA -> listOfNotNull(parseLorcana(lines))
             Game.RIFTBOUND -> listOfNotNull(parseRiftbound(lines.joinToString("\n") { it.text }))
             Game.DBFW -> listOfNotNull(parseDbfw(lines.joinToString("\n") { it.text }))
+            Game.POKEMON -> listOfNotNull(parsePokemon(lines.joinToString("\n") { it.text }))
         }
+    }
+
+    // Pokémon: abajo a la izquierda «PAL EN 123/193» (desde Escarlata y Púrpura) o solo «123/193»;
+    // también numeraciones con letras: «TG01/TG30», «GG12/GG70», «SV045/SV122»
+    private val PK_FULL = Regex("""\b([A-Z]{2,4})\s+(EN|ES|SP|FR|DE|IT|PT|JA|JP|KO)\s+([A-Z]{0,3}\d{1,3})\s*/\s*([A-Z]{0,3}\d{2,3})(?!\d)""")
+    private val PK_NUM = Regex("""(?<![\d/])([A-Z]{0,3}\d{1,3})\s*/\s*([A-Z]{0,3}\d{2,3})(?![\d/])""")
+    private val PK_PROMO = Regex("""\b(SVP|SWSH|SMP|XYP|BWP|MEP)\s+(?:EN\s+)?(\d{1,3})(?!\d)""")
+    private val PK_TYPED = Regex("""(?i)^([a-z]{2,4})\s*[ -]?\s*(\d{1,3})$""")
+
+    private fun parsePokemon(raw: String): ScanQuery? {
+        val t = raw.uppercase()
+        PK_FULL.find(t)?.let { m ->
+            val n = m.groupValues[3].trimStart('0').ifEmpty { "0" }
+            return ScanQuery.ByCode(Game.POKEMON, "$n/${m.groupValues[4]}", m.groupValues[1], n, scryfallLang(m.groupValues[2]))
+        }
+        PK_PROMO.find(t)?.let { m ->
+            val n = m.groupValues[2].trimStart('0').ifEmpty { "0" }
+            return ScanQuery.ByCode(Game.POKEMON, n, m.groupValues[1], n)
+        }
+        // Solo número/total: se evita confundirlo con daños o PS (el total tiene que ser razonable)
+        PK_NUM.findAll(t).firstOrNull { m ->
+            val tot = m.groupValues[2].filter { it.isDigit() }.toIntOrNull() ?: 0
+            tot in 15..400
+        }?.let { m ->
+            val n = m.groupValues[1].let { if (it.any { c -> c.isLetter() }) it else it.trimStart('0').ifEmpty { "0" } }
+            return ScanQuery.ByCode(Game.POKEMON, "$n/${m.groupValues[2]}", "", n)
+        }
+        return null
     }
 
     /** Si el texto escrito a mano parece un código, lo convierte en consulta. */
@@ -55,6 +84,9 @@ object Parsers {
         return when (game) {
             Game.ONE_PIECE -> parseOnePiece(t)
             Game.DBFW -> parseDbfw(t)
+            Game.POKEMON -> parsePokemon(t) ?: PK_TYPED.matchEntire(t)?.let {
+                ScanQuery.ByCode(game, it.groupValues[2], it.groupValues[1].uppercase(), it.groupValues[2].trimStart('0').ifEmpty { "0" })
+            }
             Game.RIFTBOUND -> parseRiftbound(t) ?: RB_TYPED.find(t.uppercase())?.let {
                 val set = it.groupValues[1]
                 val num = it.groupValues[2].padStart(3, '0')

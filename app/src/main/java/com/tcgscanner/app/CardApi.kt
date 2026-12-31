@@ -121,6 +121,7 @@ object CardApi {
             Game.LORCANA -> GamesLocal.byCode(Game.LORCANA, q.number, q.set).ifEmpty { lorcanaByCode(q.set, q.number) }
             Game.RIFTBOUND -> GamesLocal.byCode(Game.RIFTBOUND, q.code).ifEmpty { riftboundByCode(q.code) }
             Game.DBFW -> dbfwByCode(q.code)
+            Game.POKEMON -> pokemonByCode(q.set, q.number, q.code.substringAfter('/', ""))
         }
         is ScanQuery.ByName -> searchByName(q.game, q.name, fuzzy = true)
     }
@@ -140,6 +141,7 @@ object CardApi {
             Game.LORCANA -> lorcanaSets()
             Game.RIFTBOUND -> riftboundSets()
             Game.DBFW -> emptyList()
+            Game.POKEMON -> pokemonSets()
         }
     }
 
@@ -162,6 +164,7 @@ object CardApi {
                 .objects().map { lorcanaCard(it) }
             Game.RIFTBOUND -> riftboundPaged("https://api.riftcodex.com/cards?set_id=${enc(set.code)}&sort=collector_number&size=100", 6)
             Game.DBFW -> emptyList()
+            Game.POKEMON -> pokemonSetCards(set.code)
         })
     }
 
@@ -188,6 +191,7 @@ object CardApi {
             Game.LORCANA -> lorcanaSearch(name).filter { (it.oracleName.ifBlank { it.name }) == name }
             Game.RIFTBOUND -> riftboundList(getJson("https://api.riftcodex.com/cards/name?exact=${enc(name)}&size=50"))
             Game.DBFW -> dbfwByCode(card.number)
+            Game.POKEMON -> pokemonSearch(name).filter { it.name.equals(name, true) }.ifEmpty { listOf(card) }
         })
         val all = (found + Cardmarket.extraVersions(card, found + card)).distinctBy { it.key }
         // La carta de partida siempre la primera
@@ -222,6 +226,7 @@ object CardApi {
             Game.ONE_PIECE -> onePieceByCode(card.number).firstOrNull { it.key == card.key }
             Game.RIFTBOUND -> riftboundByCode(card.number).firstOrNull { it.key == card.key }
             Game.DBFW -> dbfwByCode(card.number).firstOrNull()
+            Game.POKEMON -> pokemonCardById(card.apiId)
         } ?: return@io null
         cm(listOf(fresh)).first()
     }
@@ -232,6 +237,103 @@ object CardApi {
         Game.RIFTBOUND -> riftboundList(getJson("https://api.riftcodex.com/cards/name?fuzzy=${enc(name)}&size=50"))
         // Sus APIs solo buscan por código: el nombre se busca en el catálogo de Cardmarket
         Game.ONE_PIECE, Game.DBFW -> Cardmarket.searchByName(game, name)
+        Game.POKEMON -> pokemonSearch(name)
+    }
+
+    // ================================================================ Pokémon (TCGdex, gratis y sin clave)
+
+    private const val TCGDEX = "https://api.tcgdex.net/v2/en"
+    @Volatile private var pkSets: List<JSONObject>? = null
+    private val pkAbbr = java.util.concurrent.ConcurrentHashMap<String, String>()   // id de edición → abreviatura impresa (PAL…)
+
+    private fun pokemonSetList(): List<JSONObject> {
+        pkSets?.let { return it }
+        return (getJson("$TCGDEX/sets") as? JSONArray).objects().also { if (it.isNotEmpty()) pkSets = it }
+    }
+
+    private fun pkSetName(id: String) = pokemonSetList().firstOrNull { it.optString("id") == id }?.optString("name").orEmpty()
+
+    private fun pokemonSets(): List<SetInfo> = pokemonSetList().reversed().map { o ->
+        SetInfo(Game.POKEMON, o.optString("id"), o.optString("name"),
+            cardCount = o.optJSONObject("cardCount")?.optInt("total") ?: 0,
+            iconUrl = o.optStringOrNull("symbol")?.let { "$it.png" })
+    }
+
+    /** Carta completa (con precios de Cardmarket) o resumida (de listas y búsquedas). */
+    private fun pokemonCard(o: JSONObject, setNameHint: String = ""): Card {
+        val id = o.optString("id")
+        val setId = o.optJSONObject("set")?.optString("id")?.takeIf { it.isNotBlank() } ?: id.substringBeforeLast('-')
+        val setName = o.optJSONObject("set")?.optString("name")?.takeIf { it.isNotBlank() } ?: setNameHint.ifBlank { pkSetName(setId) }
+        val cm = o.optJSONObject("pricing")?.optJSONObject("cardmarket")
+        val normal = cm?.optDoubleOrNull("trend") ?: cm?.optDoubleOrNull("avg")
+        val holo = cm?.optDoubleOrNull("trend-holo") ?: cm?.optDoubleOrNull("avg-holo")
+        val types = o.optJSONArray("types")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        val attacks = o.optJSONArray("attacks").objects().joinToString("\n") { a ->
+            listOf(a.optString("name"), a.optString("damage").takeIf { it.isNotBlank() && it != "null" } ?: "").filter { it.isNotBlank() }.joinToString(" · ") +
+                (a.optStringOrNull("effect")?.let { "\n$it" } ?: "")
+        }
+        return Card(
+            game = Game.POKEMON,
+            key = "pk:$id",
+            name = o.optString("name"),
+            setName = setName,
+            number = o.optString("localId"),
+            setCode = setId,
+            rarity = o.optString("rarity").takeIf { it != "null" }.orEmpty(),
+            imageUrl = o.optStringOrNull("image")?.let { "$it/high.webp" },
+            prices = if (cm != null) listOf(PriceRow("Cardmarket", normal, holo, "EUR")) else emptyList(),
+            typeLine = listOf(o.optString("category").takeIf { it != "null" }.orEmpty(), types.joinToString("/")).filter { it.isNotBlank() }.joinToString(" — "),
+            text = attacks,
+            stats = o.optStringOrNull("hp")?.let { "PS $it" } ?: "",
+            artist = o.optString("illustrator").takeIf { it != "null" }.orEmpty(),
+            oracleName = o.optString("name"),
+            apiId = id,
+            cardmarketId = cm?.optLong("idProduct")?.takeIf { it > 0 },
+        )
+    }
+
+    private fun pokemonCardById(id: String): Card? =
+        if (id.isBlank()) null else (getJson("$TCGDEX/cards/${enc(id)}") as? JSONObject)?.takeIf { it.has("localId") }?.let { pokemonCard(it) }
+
+    private fun pokemonSetCards(setId: String): List<Card> {
+        val o = getJson("$TCGDEX/sets/${enc(setId)}") as? JSONObject ?: return emptyList()
+        o.optJSONObject("abbreviation")?.optString("official")?.takeIf { it.isNotBlank() }?.let { pkAbbr[setId] = it }
+        val name = o.optString("name")
+        return o.optJSONArray("cards").objects().map { pokemonCard(it, name) }
+    }
+
+    private fun pokemonSearch(name: String): List<Card> =
+        (getJson("$TCGDEX/cards?name=${enc(name)}") as? JSONArray).objects().take(80).map { pokemonCard(it) }
+
+    /** Abreviatura impresa de una edición («PAL»), pedida una vez y guardada. */
+    private fun pkAbbrOf(setId: String): String = pkAbbr[setId] ?: run {
+        val o = getJson("$TCGDEX/sets/${enc(setId)}") as? JSONObject
+        (o?.optJSONObject("abbreviation")?.optString("official").orEmpty()).also { pkAbbr[setId] = it }
+    }
+
+    /**
+     * Carta por lo impreso abajo: abreviatura (si la hay), número y total. Se buscan las ediciones con ese total
+     * de cartas y, en cada una, la carta con ese número (con y sin ceros delante).
+     */
+    private fun pokemonByCode(abbr: String, number: String, total: String): List<Card> {
+        val sets = pokemonSetList().reversed()
+        val tot = total.filter { it.isDigit() }.toIntOrNull()
+        var cands = if (tot != null && !total.any { it.isLetter() })
+            sets.filter { it.optJSONObject("cardCount")?.optInt("official") == tot } else sets
+        if (abbr.isNotBlank()) {
+            val byAbbr = cands.take(40).filter { pkAbbrOf(it.optString("id")).equals(abbr, true) }
+            if (byAbbr.isNotEmpty()) cands = byAbbr
+        }
+        val out = mutableListOf<Card>()
+        for (s in cands.take(6)) {
+            val sid = s.optString("id")
+            val tries = listOf(number, number.padStart(3, '0'), number.padStart(2, '0')).distinct()
+            for (n in tries) {
+                val c = pokemonCardById("$sid-$n")
+                if (c != null) { out += c; break }
+            }
+        }
+        return out
     }
 
     // ================================================================ Magic

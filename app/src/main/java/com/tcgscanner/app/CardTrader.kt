@@ -323,6 +323,7 @@ object CardTrader {
                 "one piece" in n -> Game.ONE_PIECE
                 "lorcana" in n -> Game.LORCANA
                 "riftbound" in n -> Game.RIFTBOUND
+                "pokemon" in n || "pokémon" in n -> Game.POKEMON
                 else -> null
             }
             if (g != null && g !in map) map[g] = o.optLong("id")
@@ -746,7 +747,7 @@ object CardTrader {
                     val cands = languageCandidates(language)
                     (if (p.values.isEmpty()) cands.first() else pick(p.values, cands))?.let { o.put(p.name, it) }
                 }
-                n.endsWith("foil") -> o.put(p.name, foil)
+                n.endsWith("foil") || n.endsWith("reverse") || n.contains("reverse_holo") -> o.put(p.name, foil)
             }
         }
         return o

@@ -539,6 +539,7 @@ private fun hintFor(game: Game) = when (game) {
     Game.LORCANA -> "Enfoca la línea inferior: 12/204 • EN • 3 (promos: 10/P4 • EN • 13)"
     Game.RIFTBOUND -> "Enfoca el código inferior (p. ej. OGN • 001/298)"
     Game.DBFW -> "Enfoca el código de la carta (p. ej. FB01-001)"
+    Game.POKEMON -> "Enfoca abajo a la izquierda: PAL EN 123/193 (o solo 123/193)"
 }
 
 @Composable

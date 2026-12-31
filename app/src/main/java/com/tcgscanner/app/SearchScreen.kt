@@ -115,6 +115,7 @@ fun SearchScreen(vm: AppViewModel) {
                 Game.LORCANA -> "Nombre o set/número (1/1)"
                 Game.RIFTBOUND -> "Nombre o código (OGN-001)"
                 Game.DBFW -> "Nombre o código (FB01-001)"
+                Game.POKEMON -> "Nombre o código (PAL 123, 123/193)"
             }
             SearchBox(st.text, { st.text = it }, placeholder) { run() }
             if (st.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Amber)
