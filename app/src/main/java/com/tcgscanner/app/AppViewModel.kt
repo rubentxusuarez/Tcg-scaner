@@ -1004,7 +1004,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .sortedByDescending { it.card.price ?: 0.0 }
         val picks = withImg.distinctBy { it.card.game }.toMutableList()
         for (e in withImg) { if (picks.size >= 5) break; if (picks.none { it.card.imageUrl == e.card.imageUrl }) picks += e }
-        prefs.edit().putString("splash_cards", picks.take(5).joinToString("\n") { it.card.imageUrl.orEmpty() }).apply()
+        val urls = picks.take(5).map { it.card.imageUrl.orEmpty() }
+        prefs.edit().putString("splash_cards", urls.joinToString("\n")).apply()
+        if (urls.isNotEmpty()) SplashCards.save(getApplication(), urls)
     }
 
     private fun save() {

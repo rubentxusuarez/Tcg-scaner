@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -52,6 +53,8 @@ fun SplashScreen() {
         ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getString("splash_cards", "")
             .orEmpty().split("\n").filter { it.isNotBlank() }.take(5)
     }
+    // Copias guardadas en el móvil: se pintan al instante, sin esperar a internet ni a la caché de imágenes
+    val local = remember { SplashCards.bitmaps(ctx) }
 
     Box(
         Modifier.fillMaxSize().background(
@@ -62,7 +65,7 @@ fun SplashScreen() {
             Modifier.align(Alignment.Center).alpha(appear.value).scale(0.92f + 0.08f * appear.value),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            CardFan(urls, fan.value)
+            CardFan(urls, local, fan.value)
             Spacer(Modifier.height(28.dp))
             Box(
                 Modifier.size(84.dp).clip(RoundedCornerShape(22.dp))
@@ -106,7 +109,7 @@ private val FAN_DEFAULT = listOf(
 
 /** Cinco cartas abiertas en abanico (se abren al aparecer la pantalla). */
 @Composable
-private fun CardFan(urls: List<String>, open: Float) {
+private fun CardFan(urls: List<String>, local: List<androidx.compose.ui.graphics.ImageBitmap?>, open: Float) {
     val n = 5
     Box(Modifier.width(300.dp).height(190.dp), contentAlignment = Alignment.BottomCenter) {
         for (k in 0 until n) {
@@ -120,7 +123,8 @@ private fun CardFan(urls: List<String>, open: Float) {
                     .clip(RoundedCornerShape(8.dp))
                     .border(1.5.dp, Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)),
             ) {
-                val url = urls.getOrNull(k)
+                val bmp = local.getOrNull(k)
+                val url = urls.getOrNull(k) ?: if (bmp != null) "" else null
                 val f = FAN_DEFAULT[k]
                 Box(
                     Modifier.fillMaxSize().background(Brush.linearGradient(listOf(f.c2, f.c1))),
@@ -135,8 +139,54 @@ private fun CardFan(urls: List<String>, open: Float) {
                         Text(f.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
-                if (url != null) AsyncImage(url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                if (bmp != null) Image(bmp, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                else if (!url.isNullOrBlank()) AsyncImage(url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         }
+    }
+}
+
+
+/** Las cartas del abanico guardadas como ficheros en el móvil (se bajan una vez, cuando cambian). */
+object SplashCards {
+    private fun dir(ctx: android.content.Context) = java.io.File(ctx.filesDir, "splash").also { it.mkdirs() }
+
+    fun bitmaps(ctx: android.content.Context): List<androidx.compose.ui.graphics.ImageBitmap?> = (0 until 5).map { k ->
+        runCatching {
+            val f = java.io.File(dir(ctx), "$k.img")
+            if (!f.exists() || f.length() == 0L) return@runCatching null
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(f.path, o)
+            var sample = 1
+            while (o.outWidth / (sample * 2) >= 300) sample *= 2
+            android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                ?.asImageBitmap()
+        }.getOrNull()
+    }
+
+    /** Baja (en segundo plano) las imágenes que hayan cambiado. */
+    fun save(ctx: android.content.Context, urls: List<String>) {
+        val prefs = ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        val joined = urls.joinToString("\n")
+        val d = dir(ctx)
+        if (prefs.getString("splash_saved", "") == joined && (urls.indices).all { java.io.File(d, "$it.img").exists() }) return
+        Thread {
+            var ok = 0
+            urls.forEachIndexed { k, u ->
+                runCatching {
+                    val req = okhttp3.Request.Builder().url(u).header("User-Agent", BROWSER_UA).build()
+                    CardApi.downloadClient.newCall(req).execute().use { r ->
+                        if (r.isSuccessful) {
+                            val tmp = java.io.File(d, "$k.tmp")
+                            r.body?.byteStream()?.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                            val f = java.io.File(d, "$k.img"); f.delete(); tmp.renameTo(f); ok++
+                        }
+                    }
+                }
+            }
+            for (k in urls.size until 5) java.io.File(d, "$k.img").delete()
+            if (ok == urls.size) prefs.edit().putString("splash_saved", joined).apply()
+            AppLog.i("app", "Abanico de la pantalla de carga: $ok de ${urls.size} imágenes guardadas")
+        }.start()
     }
 }
