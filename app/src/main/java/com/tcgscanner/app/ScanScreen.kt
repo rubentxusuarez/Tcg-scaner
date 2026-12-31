@@ -774,10 +774,21 @@ private fun PendingReviewDialog(vm: AppViewModel, onDismiss: () -> Unit, onSave:
             Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 12.dp, bottom = navDp + 12.dp)) {
                 val pend = vm.pending.toList()
                 val tileW = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.84f).dp
-                Text(
-                    "Lote escaneado · ${pend.sumOf { it.quantity }} cartas",
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                var askClear by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Lote escaneado · ${pend.sumOf { it.quantity }} cartas",
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (pend.isNotEmpty()) TextButton(onClick = { askClear = true }) { Text("🗑 Eliminar todo", color = Down) }
+                }
+                if (askClear) AlertDialog(
+                    onDismissRequest = { askClear = false },
+                    title = { Text("¿Eliminar todo el lote?") },
+                    text = { Text("Se quitan las ${pend.sumOf { it.quantity }} cartas escaneadas sin guardar. No se puede deshacer.") },
+                    confirmButton = { TextButton(onClick = { vm.clearPending(); askClear = false }) { Text("Eliminar todo", color = Down) } },
+                    dismissButton = { TextButton(onClick = { askClear = false }) { Text("Cancelar") } },
                 )
                 Text(
                     formatTotals(pend.map { it.total to it.card.currency }) + " · desliza para ver más",

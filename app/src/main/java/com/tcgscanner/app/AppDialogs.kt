@@ -446,7 +446,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "• Tras añadir o descartar, la carta no se vuelve a leer hasta que la retires. Para leerla otra vez, toca el centro de la pantalla.\n" +
         "• El aviso de arriba dice si la carta se buscó en la base local (⚡, rápido) o en internet (☁).",
     "El lote escaneado" to
-        "Abajo aparece «N cartas escaneadas»: toca para ver el lote en pantalla completa. Desliza de lado para ver las cartas grandes, con nombre, edición, versión y precio. Toca la imagen para editarla; − y + cambian la cantidad y ✕ la quita.\n\n" +
+        "Abajo aparece «N cartas escaneadas»: toca para ver el lote en pantalla completa. Arriba a la derecha, «🗑 Eliminar todo» vacía el lote entero (pide confirmación). Desliza de lado para ver las cartas grandes, con nombre, edición, versión y precio. Toca la imagen para editarla; − y + cambian la cantidad y ✕ la quita.\n\n" +
         "«Guardar…» te deja elegir una colección o lista. «CardTrader» sube las cartas que elijas a tu stock.",
     "Colección y listas" to
         "Una colección es lo que tienes; una lista es lo que buscas. Cada una tiene un color que puedes cambiar.\n\n" +
