@@ -460,17 +460,36 @@ object CardTrader {
     }.getOrDefault(emptyMap()).also { if (it.isNotEmpty()) pwCategoryNames = it }
 
     private fun pwBlueprints(exp: Exp): List<Bp> {
-        bpCache[exp.id]?.let { return it }
-        val arr = call(dataToken, "GET", "/blueprints/export?expansion_id=${exp.id}") as? JSONArray ?: JSONArray()
+        bpCache[exp.id]?.let { if (it.isNotEmpty()) return it }
+        var arr = call(dataToken, "GET", "/blueprints/export?expansion_id=${exp.id}") as? JSONArray ?: JSONArray()
+        if (arr.length() == 0) arr = runCatching { call(dataToken, "GET", "/blueprints?expansion_id=${exp.id}") as? JSONArray }.getOrNull() ?: arr
         for (o in arr.objs()) {
             o.optJSONObject("fixed_properties")?.let { pwFixed[o.optLong("id")] = it }
             pwCategory[o.optLong("id")] = o.optLong("category_id")
         }
-        return blueprints(dataToken, exp.id)
+        val list = arr.objs().map { o ->
+            val cm = o.optJSONArray("card_market_ids")
+            val ids = HashSet<Long>()
+            if (cm != null) for (i in 0 until cm.length()) cm.optLong(i).takeIf { it > 0 }?.let { ids += it }
+            val fx = o.optJSONObject("fixed_properties")
+            val num = fx?.optString("collector_number")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: fx?.keys()?.asSequence()?.firstOrNull { it.contains("number") || it.contains("code") }?.let { fx.optString(it) }?.takeIf { it != "null" }
+                ?: Regex("""\b[A-Z]{2,6}\d{0,2}-\d{3}\b""").find(o.optString("name"))?.value.orEmpty()
+            Bp(
+                id = o.optLong("id"), name = o.optString("name"), expansionId = exp.id, scryfallId = "",
+                cmIds = ids, props = parseProps(o.opt("editable_properties")),
+                imageUrl = imageOf(o.opt("image_url")).ifBlank { imageOf(o.opt("image")) },
+                number = num, expCode = exp.code,
+            )
+        }
+        if (list.isNotEmpty()) bpCache[exp.id] = list
+        else AppLog.i("palworld", "CardTrader no devuelve cartas para ${exp.code} «${exp.name}» (id ${exp.id})")
+        return list
     }
 
     fun palworldSets(): List<SetInfo> = runCatching {
-        pwExps().reversed().map { SetInfo(Game.PALWORLD, it.code.ifBlank { it.id.toString() }, it.name) }
+        // El código lleva delante el id de CardTrader («1234:EBP01»): puede haber ediciones con el mismo código
+        pwExps().reversed().map { SetInfo(Game.PALWORLD, "${it.id}:${it.code.ifBlank { "?" }}", it.name) }
     }.getOrDefault(emptyList())
 
     private fun pwCard(bp: Bp, exp: Exp, prices: Pair<Long?, Long?>? = null): Card {
@@ -479,7 +498,7 @@ object CardTrader {
         val cat = pwCategoryNames?.get(pwCategory[bp.id] ?: 0L).orEmpty()
         return Card(
             game = Game.PALWORLD, key = "pw:${bp.id}", name = bp.name, setName = exp.name,
-            number = bp.number, setCode = exp.code.ifBlank { exp.id.toString() }, rarity = rarity,
+            number = bp.number, setCode = "${exp.id}:${exp.code.ifBlank { "?" }}", rarity = rarity,
             imageUrl = bp.imageUrl.ifBlank { null },
             prices = prices?.let { listOf(PriceRow("CardTrader", it.first?.div(100.0), it.second?.div(100.0), "EUR")) } ?: emptyList(),
             typeLine = cat, apiId = bp.id.toString(), cardmarketId = bp.cmIds.firstOrNull(), oracleName = bp.name,
@@ -494,10 +513,14 @@ object CardTrader {
     }.getOrDefault(emptyMap())
 
     fun palworldSetCards(code: String, withPrices: Boolean = true): List<Card> = runCatching {
-        val exp = pwExps().firstOrNull { it.code.equals(code, true) || it.id.toString() == code } ?: return emptyList()
+        val exps = pwExps()
+        val exp = exps.firstOrNull { it.id.toString() == code.substringBefore(':') }
+            ?: exps.firstOrNull { it.code.equals(code.substringAfter(':'), true) }
+            ?: run { AppLog.i("palworld", "Edición $code no encontrada entre ${exps.size}"); return emptyList() }
         pwCategories(exp.gameId)
         val bps = pwBlueprints(exp)
         val pr = if (withPrices) pwPrices(exp) else emptyMap()
+        AppLog.i("palworld", "${exp.code} «${exp.name}» (id ${exp.id}): ${bps.size} cartas/productos, ${pr.size} con precio")
         bps.map { pwCard(it, exp, pr[it.id]) }.sortedWith(compareBy({ it.typeLine.contains("single", true).not() }, { it.number }))
     }.getOrElse { AppLog.i("palworld", "Error al leer ${code}: ${it.message}"); emptyList() }
 
