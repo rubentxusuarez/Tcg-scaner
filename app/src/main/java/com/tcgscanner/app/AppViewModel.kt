@@ -468,6 +468,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var update by mutableStateOf<Updater.Update?>(null)
     var updateDismissed by mutableStateOf(false)
 
+    private var lastUpdateCheck = 0L
+
+    /** Al volver a la app: mirar si hay build nueva (como mucho cada 2 minutos). */
+    fun checkUpdatesQuietly() {
+        val now = System.currentTimeMillis()
+        if (!ready || now - lastUpdateCheck < 120_000) return
+        lastUpdateCheck = now
+        viewModelScope.launch {
+            val u = Updater.check() ?: return@launch
+            if (u.build != update?.build) { update = u; updateDismissed = false }
+        }
+    }
+
     fun checkUpdates(onResult: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             update = Updater.check()

@@ -50,19 +50,39 @@ object Updater {
         }.filter { it.second.isNotEmpty() }.sortedByDescending { it.first }
     }
 
+    private val noRedirect by lazy { client.newBuilder().followRedirects(false).followSslRedirects(false).build() }
+
+    /**
+     * Plan B sin la API de GitHub (que limita a 60 consultas por hora y por IP, y con datos móviles la IP
+     * se comparte con mucha gente): la página «releases/latest» redirige a «…/tag/build-N».
+     */
+    private fun checkByRedirect(): Update? = runCatching {
+        noRedirect.newCall(Request.Builder().url("https://github.com/${BuildConfig.UPDATE_REPO}/releases/latest")
+            .header("User-Agent", "TCGLens").build()).execute().use { r ->
+            val build = r.header("Location")?.substringAfterLast("/build-", "")?.toIntOrNull() ?: return@use null
+            if (build <= currentBuild) null
+            else Update(build, "https://github.com/${BuildConfig.UPDATE_REPO}/releases/download/build-$build/TCGLens.apk",
+                listOf(build to emptyList()), 0.0)
+        }
+    }.getOrNull()
+
     /** Devuelve la actualización disponible, o null si ya está al día (o no se puede comprobar). */
     suspend fun check(): Update? = withContext(Dispatchers.IO) {
-        try {
-            val o = JSONObject(get("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest") ?: return@withContext null)
-            val build = buildOf(o) ?: return@withContext null
-            if (build <= currentBuild) return@withContext null
-            val assets = o.optJSONArray("assets") ?: return@withContext null
+        checkByApi() ?: checkByRedirect()
+    }
+
+    private fun checkByApi(): Update? {
+        return try {
+            val o = JSONObject(get("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest") ?: return null)
+            val build = buildOf(o) ?: return null
+            if (build <= currentBuild) return null
+            val assets = o.optJSONArray("assets") ?: return null
             for (i in 0 until assets.length()) {
                 val a = assets.getJSONObject(i)
                 if (a.optString("name").endsWith(".apk")) {
                     val changes = runCatching { changesBetween(currentBuild, build) }.getOrDefault(emptyList())
                         .ifEmpty { listOf(build to notesOf(o)) }
-                    return@withContext Update(build, a.optString("browser_download_url"), changes, a.optLong("size") / 1_048_576.0)
+                    return Update(build, a.optString("browser_download_url"), changes, a.optLong("size") / 1_048_576.0)
                 }
             }
             null
@@ -83,7 +103,7 @@ object Updater {
             dir.listFiles()?.forEach { it.delete() }
             val out = File(dir, "TCGLens-${u.build}.apk")
             client.newCall(Request.Builder().url(u.url).header("User-Agent", "TCGLens").build()).execute().use { r ->
-                if (!r.isSuccessful) return@withContext null
+                if (!r.isSuccessful) return null
                 val body = r.body ?: return@withContext null
                 val total = body.contentLength().takeIf { it > 0 } ?: (u.sizeMb * 1_048_576).toLong()
                 body.byteStream().use { input ->
