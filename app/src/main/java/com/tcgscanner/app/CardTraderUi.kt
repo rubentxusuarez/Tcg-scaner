@@ -307,10 +307,12 @@ fun CardTraderStockScreen(vm: AppViewModel) {
     var editing by remember { mutableStateOf<CardTrader.StockItem?>(null) }
     var menu by remember { mutableStateOf(false) }
     var pickExp by remember { mutableStateOf(false) }
+    var retry by remember { mutableStateOf<(() -> Unit)?>(null) }   // qué repetir si falló la conexión
+    var retryLabel by remember { mutableStateOf("Reintentar") }
 
     fun load() {
         scope.launch {
-            loading = true; error = null
+            loading = true; error = null; retry = null
             try {
                 CardTrader.loadGames(vm.ctToken)
                 val l = CardTrader.stock(vm.ctToken)
@@ -318,6 +320,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                 l.firstOrNull()?.let { vm.noteCtUser(it.userId) }
             } catch (e: Exception) {
                 error = e.message ?: "No se pudo leer el stock"
+                retry = { load() }; retryLabel = "Reintentar"
             }
             loading = false
         }
@@ -330,11 +333,14 @@ fun CardTraderStockScreen(vm: AppViewModel) {
         thumbs = null
     }
 
-    fun computePlan(items: List<CardTrader.StockItem>) {
+    fun computePlan(items: List<CardTrader.StockItem>, append: Boolean = false) {
+        error = null; retry = null
         scope.launch(kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
             progress = null; error = "Error al revisar precios: ${t.message ?: t.javaClass.simpleName}"
+            retry = { computePlan(items, append) }; retryLabel = "Reintentar"
         }) {
             val out = mutableListOf<PricePlan>()
+            val failedItems = mutableListOf<CardTrader.StockItem>()   // sin respuesta (conexión): se pueden reintentar
             var noMarket = 0
             var skipped = 0
             // Por edición: una consulta trae los precios de todas sus cartas
@@ -363,24 +369,36 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                         else out += PricePlan(it, byPos, rule?.mode ?: "both", rule?.position ?: vm.ctPosition,
                             vm.ctFloorCents(it, offers) ?: -1)
                     } catch (e: Exception) {
-                        noMarket++
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        failedItems += it
                         if (e.message?.contains("Token") == true) break
                     }
                 }
             }
             progress = null
-            plan = out to (noMarket + skipped)
-            planExcluded = null
-            showPlan = true
+            val prev = if (append) plan else null
+            plan = ((prev?.first ?: emptyList()).filter { p -> out.none { it.item.id == p.item.id } } + out) to
+                ((prev?.second ?: 0) + noMarket + skipped)
+            if (!append) planExcluded = null
+            if (failedItems.isNotEmpty()) {
+                error = "No se pudieron leer los precios de ${failedItems.size} cartas (¿sin conexión?)."
+                val again = failedItems.toList()
+                retry = { computePlan(again, append = true) }; retryLabel = "🔄 Reintentar esas ${again.size}"
+            }
+            // Si todo falló (sin conexión) no se abre una revisión vacía: queda el aviso con «Reintentar»
+            showPlan = out.isNotEmpty() || failedItems.isEmpty()
         }
     }
 
     fun applyPlan(p: List<PricePlan>) {
+        error = null; retry = null
         scope.launch(kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
             progress = null; error = "Error al cambiar precios: ${t.message ?: t.javaClass.simpleName}"
+            retry = { applyPlan(p) }; retryLabel = "Reintentar"
         }) {
             var done = 0
             var failed = 0
+            val failedPlans = mutableListOf<PricePlan>()
             val changed = HashMap<Long, Long>()
             for ((i, x) in p.withIndex()) {
                 progress = "Cambiando precios ${i + 1}/${p.size}"
@@ -389,7 +407,7 @@ fun CardTraderStockScreen(vm: AppViewModel) {
                     changed[x.item.id] = x.newCents
                     done++
                 } catch (e: Exception) {
-                    failed++
+                    failed++; failedPlans += x
                     if (e.message?.contains("Token") == true) break
                 }
                 delay(120)
@@ -397,6 +415,11 @@ fun CardTraderStockScreen(vm: AppViewModel) {
             vm.ctStock = vm.ctStock?.map { s -> changed[s.id]?.let { s.copy(priceCents = it) } ?: s }
             progress = null
             result = "Precios cambiados: $done" + if (failed > 0) " · con error: $failed" else ""
+            if (failedPlans.isNotEmpty()) {
+                error = "No se pudo cambiar el precio de ${failedPlans.size} cartas (¿sin conexión?)."
+                val again = failedPlans.toList()
+                retry = { applyPlan(again) }; retryLabel = "🔄 Reintentar esas ${again.size}"
+            }
         }
     }
 
@@ -436,7 +459,12 @@ fun CardTraderStockScreen(vm: AppViewModel) {
         }
         if (loading || progress != null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Amber)
         progress?.let { Text(it, color = Amber, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
-        error?.let { Text(it, color = Down, modifier = Modifier.padding(12.dp)) }
+        error?.let { msg ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(msg, color = Down, modifier = Modifier.weight(1f))
+                retry?.let { r -> TextButton(enabled = progress == null && !loading, onClick = { r() }) { Text(retryLabel, color = Amber) } }
+            }
+        }
         result?.let { Text(it, color = Up, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
         if (stock == null) {
             if (!loading) EmptyState("No se ha podido cargar el stock")
@@ -1033,10 +1061,10 @@ fun CtUploadDialog(
     var summary by remember { mutableStateOf<String?>(null) }
     var fatal by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        if (vm.ctToken.isBlank()) return@LaunchedEffect
-        for (it in rows) {
+    /** Busca la carta en CardTrader y sus ofertas. Devuelve false si el error es del token (hay que parar). */
+    suspend fun loadRow(it: UpItem): Boolean {
             val e = it.entry
+            it.state = "loading"; it.message = ""
             try {
                 val bp = CardTrader.blueprint(vm.ctToken, e.card)
                 if (bp == null) {
@@ -1051,8 +1079,27 @@ fun CtUploadDialog(
                 }
             } catch (ex: Exception) {
                 it.state = "error"; it.message = ex.message ?: "Error"; it.include = false
-                if (ex.message?.contains("Token") == true) { fatal = ex.message; break }
+                if (ex.message?.contains("Token") == true) { fatal = ex.message; return false }
             }
+            return true
+    }
+    var retrying by remember { mutableStateOf(false) }
+    fun retryFailed() {
+        scope.launch {
+            retrying = true
+            for (r in rows.filter { it.state == "error" }) {
+                if (!loadRow(r)) break
+                if (r.state == "ready") r.include = true
+                delay(150)
+            }
+            retrying = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (vm.ctToken.isBlank()) return@LaunchedEffect
+        for (it in rows) {
+            if (!loadRow(it)) break
             delay(150)
         }
     }
@@ -1136,6 +1183,10 @@ fun CtUploadDialog(
                     }
                 }
                 autoMsg?.let { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall) }
+                val failedN = rows.count { it.state == "error" }
+                if (failedN > 0) TextButton(enabled = !uploading && !retrying, onClick = { retryFailed() }) {
+                    Text(if (retrying) "Reintentando…" else "🔄 Reintentar las que dieron error ($failedN)", color = Amber)
+                }
                 if (rows.isEmpty()) Text("No quedan cartas por subir.", color = Muted)
                 LazyColumn(Modifier.heightIn(max = 600.dp)) {
                     items(rows, key = { it.entry.id }) { row -> UpRow(vm, row, enabled = !uploading) }
