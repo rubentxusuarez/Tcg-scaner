@@ -1373,7 +1373,9 @@ fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 val all = orders ?: emptyList()
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("zero" to "CardTrader Zero", "single" to "Individuales").forEach { (k, t) ->
-                        val n = all.count { it.zero == (k == "zero") }
+                        // Zero: se cuentan envíos (uno por día), no pedidos sueltos de cada comprador
+                        val n = if (k == "zero") all.filter { it.zero }.map { CardTrader.localDay(it.paidAt) }.distinct().size
+                            else all.count { !it.zero }
                         val sel = kind == k
                         Box(
                             Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (sel) Amber else Panel)
