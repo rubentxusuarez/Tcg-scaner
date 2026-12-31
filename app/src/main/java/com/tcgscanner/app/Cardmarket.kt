@@ -52,6 +52,7 @@ object Cardmarket {
         Game.LORCANA -> 19
         Game.RIFTBOUND -> 22
         Game.DBFW -> 13         // Dragon Ball Super (Fusion World va dentro)
+        Game.PALWORLD -> null   // datos y precios desde CardTrader
         Game.POKEMON -> null    // Pokémon ya trae el id y el precio de Cardmarket desde TCGdex (su catálogo es enorme)
     }
 
@@ -154,7 +155,7 @@ object Cardmarket {
     fun enrich(cards: List<Card>, release: (Card) -> String? = { null }): List<Card> {
         if (cards.isEmpty()) return cards
         val game = cards.first().game
-        if (game == Game.MTG || game == Game.POKEMON) return cards
+        if (game == Game.MTG || game == Game.POKEMON || game == Game.PALWORLD) return cards
         val cat = catalog(game) ?: return cards
         return cards.map { c ->
             // Cartas sacadas directamente del catálogo de Cardmarket: ya traen su id
@@ -249,7 +250,7 @@ object Cardmarket {
             game == Game.DBFW -> "https://www.dbs-cardgame.com/fw/images/cards/card/en/$code.webp"
             else -> null
         }
-        val prefix = when (game) { Game.ONE_PIECE -> "op"; Game.DBFW -> "dbfw"; Game.LORCANA -> "lor"; Game.RIFTBOUND -> "rb"; Game.MTG -> "mtg"; Game.POKEMON -> "pk" }
+        val prefix = when (game) { Game.ONE_PIECE -> "op"; Game.DBFW -> "dbfw"; Game.LORCANA -> "lor"; Game.RIFTBOUND -> "rb"; Game.MTG -> "mtg"; Game.POKEMON -> "pk"; Game.PALWORLD -> "pw" }
         val card = Card(
             game = game,
             key = "$prefix:cm${p.id}",

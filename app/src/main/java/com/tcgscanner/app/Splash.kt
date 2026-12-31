@@ -89,7 +89,7 @@ fun SplashScreen() {
                 Modifier.width(220.dp).height(6.dp).clip(RoundedCornerShape(50)), color = Amber, trackColor = Color(0xFF2A2A30),
             )
             Text("Versión ${BuildConfig.VERSION_NAME}", color = Muted, style = MaterialTheme.typography.labelMedium)
-            Text("Magic · One Piece · Lorcana · Riftbound", color = Color(0xFF5E5E66), fontSize = 11.sp)
+            Text("Magic · One Piece · Lorcana · Riftbound · Pokémon · Palworld", color = Color(0xFF5E5E66), fontSize = 11.sp)
         }
     }
 }

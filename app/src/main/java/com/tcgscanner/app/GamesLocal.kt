@@ -13,7 +13,7 @@ import java.io.File
 object GamesLocal {
     private lateinit var dir: File
     private lateinit var prefs: android.content.SharedPreferences
-    val games = listOf(Game.ONE_PIECE, Game.LORCANA, Game.RIFTBOUND, Game.POKEMON)
+    val games = listOf(Game.ONE_PIECE, Game.LORCANA, Game.RIFTBOUND, Game.POKEMON, Game.PALWORLD)
 
     // Pokémon: por edición, la abreviatura impresa («PAL») y el total oficial (lo que va tras la barra)
     private val pkMeta = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Int>>()
@@ -76,6 +76,7 @@ object GamesLocal {
     private fun keyOf(c: Card): String = when (c.game) {
         Game.LORCANA -> "LORCANA|${c.setCode.lowercase()}|${c.number.lowercase()}"
         Game.POKEMON -> "POKEMON|${c.setCode.lowercase()}|${c.number.lowercase()}"
+        Game.PALWORLD -> "PALWORLD|${c.number.lowercase().filter { it.isLetterOrDigit() }}"
         else -> "${c.game.name}|${c.number.lowercase()}"
     }
 
@@ -111,7 +112,11 @@ object GamesLocal {
 
     /** Lorcana: número + edición. One Piece y Riftbound: solo el código. */
     fun byCode(g: Game, code: String, set: String = ""): List<Card> {
-        val k = if (g == Game.LORCANA) "LORCANA|${set.lowercase()}|${code.lowercase()}" else "${g.name}|${code.lowercase()}"
+        val k = when (g) {
+            Game.LORCANA -> "LORCANA|${set.lowercase()}|${code.lowercase()}"
+            Game.PALWORLD -> "PALWORLD|${code.lowercase().filter { it.isLetterOrDigit() }}"
+            else -> "${g.name}|${code.lowercase()}"
+        }
         return index[k].orEmpty()
     }
 

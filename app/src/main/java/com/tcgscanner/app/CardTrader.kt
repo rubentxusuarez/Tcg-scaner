@@ -324,6 +324,7 @@ object CardTrader {
                 "lorcana" in n -> Game.LORCANA
                 "riftbound" in n -> Game.RIFTBOUND
                 "pokemon" in n || "pokémon" in n -> Game.POKEMON
+                "palworld" in n -> Game.PALWORLD
                 else -> null
             }
             if (g != null && g !in map) map[g] = o.optLong("id")
@@ -439,8 +440,110 @@ object CardTrader {
         return list
     }
 
+    // ================================================================ Palworld: el catálogo sale de CardTrader
+
+    /** Token para leer el catálogo (lo pone la app al arrancar y al cambiarlo). Solo se usa en este móvil. */
+    @Volatile var dataToken: String = ""
+
+    private val pwFixed = ConcurrentHashMap<Long, JSONObject>()          // blueprint → fixed_properties (rareza…)
+    private val pwCategory = ConcurrentHashMap<Long, Long>()             // blueprint → categoría
+    private var pwCategoryNames: Map<Long, String>? = null
+
+    private fun pwExps(): List<Exp> {
+        val t = dataToken.ifBlank { return emptyList() }
+        val gid = gameIds(t)[Game.PALWORLD] ?: return emptyList()
+        return expansions(t).filter { it.gameId == gid }.also { l -> l.forEach { expCodeOf[it.id] = it.code } }
+    }
+
+    private fun pwCategories(gid: Long): Map<Long, String> = pwCategoryNames ?: runCatching {
+        (call(dataToken, "GET", "/categories?game_id=$gid") as? JSONArray).objs().associate { it.optLong("id") to it.optString("name") }
+    }.getOrDefault(emptyMap()).also { if (it.isNotEmpty()) pwCategoryNames = it }
+
+    private fun pwBlueprints(exp: Exp): List<Bp> {
+        bpCache[exp.id]?.let { return it }
+        val arr = call(dataToken, "GET", "/blueprints/export?expansion_id=${exp.id}") as? JSONArray ?: JSONArray()
+        for (o in arr.objs()) {
+            o.optJSONObject("fixed_properties")?.let { pwFixed[o.optLong("id")] = it }
+            pwCategory[o.optLong("id")] = o.optLong("category_id")
+        }
+        return blueprints(dataToken, exp.id)
+    }
+
+    fun palworldSets(): List<SetInfo> = runCatching {
+        pwExps().reversed().map { SetInfo(Game.PALWORLD, it.code.ifBlank { it.id.toString() }, it.name) }
+    }.getOrDefault(emptyList())
+
+    private fun pwCard(bp: Bp, exp: Exp, prices: Pair<Long?, Long?>? = null): Card {
+        val fx = pwFixed[bp.id]
+        val rarity = fx?.keys()?.asSequence()?.firstOrNull { it.contains("rarity") }?.let { fx.optString(it) }?.takeIf { it != "null" }.orEmpty()
+        val cat = pwCategoryNames?.get(pwCategory[bp.id] ?: 0L).orEmpty()
+        return Card(
+            game = Game.PALWORLD, key = "pw:${bp.id}", name = bp.name, setName = exp.name,
+            number = bp.number, setCode = exp.code.ifBlank { exp.id.toString() }, rarity = rarity,
+            imageUrl = bp.imageUrl.ifBlank { null },
+            prices = prices?.let { listOf(PriceRow("CardTrader", it.first?.div(100.0), it.second?.div(100.0), "EUR")) } ?: emptyList(),
+            typeLine = cat, apiId = bp.id.toString(), cardmarketId = bp.cmIds.firstOrNull(), oracleName = bp.name,
+        )
+    }
+
+    /** Precio más bajo (normal, foil) de cada carta de la edición, en una consulta. */
+    private fun pwPrices(exp: Exp): Map<Long, Pair<Long?, Long?>> = runCatching {
+        expansionOffersSync(dataToken, exp.id, null).mapValues { (_, l) ->
+            l.filter { !it.foil }.minOfOrNull { it.priceCents } to l.filter { it.foil }.minOfOrNull { it.priceCents }
+        }
+    }.getOrDefault(emptyMap())
+
+    fun palworldSetCards(code: String, withPrices: Boolean = true): List<Card> = runCatching {
+        val exp = pwExps().firstOrNull { it.code.equals(code, true) || it.id.toString() == code } ?: return emptyList()
+        pwCategories(exp.gameId)
+        val bps = pwBlueprints(exp)
+        val pr = if (withPrices) pwPrices(exp) else emptyMap()
+        bps.map { pwCard(it, exp, pr[it.id]) }.sortedWith(compareBy({ it.typeLine.contains("single", true).not() }, { it.number }))
+    }.getOrElse { AppLog.i("palworld", "Error al leer ${code}: ${it.message}"); emptyList() }
+
+    private fun pwAll(): List<Pair<Bp, Exp>> = pwExps().flatMap { e -> runCatching { pwBlueprints(e) }.getOrDefault(emptyList()).map { it to e } }
+
+    /** Por el código impreso (EBP01-001): todas sus versiones (normal, paralelas…), con precio. */
+    fun palworldByCode(code: String): List<Card> = runCatching {
+        val c = norm(code)
+        val digits = code.substringAfterLast('-')
+        val pre = norm(code.substringBeforeLast('-'))
+        val hits = pwAll().filter { (bp, e) ->
+            norm(bp.number) == c || norm(bp.number).startsWith(c) ||
+                (bp.number.trimStart('0') == digits.trimStart('0') && (norm(e.code).contains(pre) || norm(e.name).contains(pre)))
+        }
+        pwWithPrices(hits)
+    }.getOrDefault(emptyList())
+
+    fun palworldSearch(q: String): List<Card> = runCatching {
+        val n = norm(q)
+        pwWithPrices(pwAll().filter { (bp, _) -> norm(bp.name).contains(n) || norm(bp.number) == n }.take(60))
+    }.getOrDefault(emptyList())
+
+    private fun pwWithPrices(hits: List<Pair<Bp, Exp>>): List<Card> {
+        val byExp = hits.groupBy { it.second }
+        return byExp.flatMap { (e, l) -> val pr = pwPrices(e); l.map { (bp, _) -> pwCard(bp, e, pr[bp.id]) } }
+    }
+
+    fun palworldRefresh(card: Card): Card? = runCatching {
+        val id = card.apiId.toLongOrNull() ?: return null
+        val all = call(dataToken, "GET", "/marketplace/products?blueprint_id=$id") as? JSONObject ?: return null
+        val arr = (all.optJSONArray(id.toString()) ?: all.keys().asSequence().firstNotNullOfOrNull { all.optJSONArray(it) }).objs().map { parseOffer(it) }
+        val n = arr.filter { !it.foil && it.priceCents > 0 }.minOfOrNull { it.priceCents }
+        val f = arr.filter { it.foil && it.priceCents > 0 }.minOfOrNull { it.priceCents }
+        card.copy(prices = listOf(PriceRow("CardTrader", n?.div(100.0), f?.div(100.0), "EUR")))
+    }.getOrNull()
+
     /** Busca la carta de la app en el catálogo de CardTrader (por Scryfall, Cardmarket o nombre). */
     suspend fun blueprint(token: String, card: Card): Bp? = io {
+        // Palworld: la carta ya es un blueprint de CardTrader
+        if (card.game == Game.PALWORLD) {
+            val id = card.apiId.toLongOrNull()
+            if (id != null) {
+                if (dataToken.isBlank()) dataToken = token
+                pwAll().firstOrNull { it.first.id == id }?.let { return@io it.first }
+            }
+        }
         val gid = gameIds(token)[card.game] ?: run {
             AppLog.i("cardtrader", "Sin id de juego para ${card.game}: CardTrader devolvió ${gameIds(token).size} juegos")
             return@io null

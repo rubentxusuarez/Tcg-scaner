@@ -67,7 +67,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     // ------------------------------------------------------------ CardTrader (el token solo vive en este móvil)
-    var ctToken by mutableStateOf(prefs.getString("ct_token", "") ?: "")
+    var ctToken by mutableStateOf((prefs.getString("ct_token", "") ?: "").also { CardTrader.dataToken = it })
         private set
     var ctPosition by mutableStateOf(prefs.getInt("ct_pos", 1))
         private set
@@ -163,6 +163,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saveCtToken(token: String, account: String = ctAccount) {
         if (token.trim() != ctToken) { ctStock = null }
         ctToken = token.trim(); ctAccount = if (ctToken.isBlank()) "" else account
+        CardTrader.dataToken = ctToken
         prefs.edit().putString("ct_token", ctToken).putString("ct_account", ctAccount).apply()
     }
 

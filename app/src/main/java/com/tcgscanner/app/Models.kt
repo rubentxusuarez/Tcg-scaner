@@ -11,6 +11,7 @@ enum class Game(val label: String, val short: String) {
     LORCANA("Disney Lorcana", "Lorcana"),
     RIFTBOUND("Riftbound", "Riftbound"),
     POKEMON("Pokémon TCG", "Pokémon"),
+    PALWORLD("Palworld Official Card Game", "Palworld"),
     DBFW("Dragon Ball Fusion World", "DB Fusion");
 
     val hasSets get() = this != DBFW
@@ -154,6 +155,7 @@ fun languagesFor(game: Game): List<Pair<String, String>> = when (game) {
     Game.LORCANA -> LANGUAGES.filter { it.first in setOf("English", "French", "German", "Italian", "Spanish", "Japanese", "S-Chinese") }
     Game.RIFTBOUND -> LANGUAGES.filter { it.first in setOf("English", "French", "German", "Italian", "Spanish", "S-Chinese") }
     Game.DBFW -> LANGUAGES.filter { it.first in setOf("English", "Japanese", "French", "S-Chinese") }
+    Game.PALWORLD -> LANGUAGES.filter { it.first in setOf("English", "Japanese", "S-Chinese") }
     Game.POKEMON -> LANGUAGES.filter { it.first in setOf("English", "Spanish", "French", "German", "Italian", "Portuguese", "Japanese", "Korean", "S-Chinese", "T-Chinese") }
 }
 

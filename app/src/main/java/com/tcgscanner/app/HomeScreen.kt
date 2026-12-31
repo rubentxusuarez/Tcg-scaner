@@ -278,7 +278,13 @@ fun HomeScreen(vm: AppViewModel) {
                 }
             }
             val list = sets
-            if (list == null) item { Text("Cargando…", color = Muted, modifier = Modifier.padding(horizontal = 16.dp)) }
+            if (vm.game == Game.PALWORLD && vm.ctToken.isBlank()) item {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Text("Las cartas de Palworld se leen del catálogo de CardTrader: conecta tu cuenta para verlas.", color = Muted)
+                    TextButton(onClick = { vm.showCt = true }) { Text("Conectar con CardTrader", color = Amber) }
+                }
+            }
+            else if (list == null) item { Text("Cargando…", color = Muted, modifier = Modifier.padding(horizontal = 16.dp)) }
             else {
                 val words = norm(q).split(" ").filter { it.isNotBlank() }
                 val found = if (words.isEmpty()) list else list.filter { s ->

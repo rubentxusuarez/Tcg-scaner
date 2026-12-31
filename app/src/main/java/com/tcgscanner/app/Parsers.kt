@@ -47,7 +47,25 @@ object Parsers {
             Game.RIFTBOUND -> listOfNotNull(parseRiftbound(lines.joinToString("\n") { it.text }))
             Game.DBFW -> listOfNotNull(parseDbfw(lines.joinToString("\n") { it.text }))
             Game.POKEMON -> listOfNotNull(parsePokemon(lines.joinToString("\n") { it.text }))
+            Game.PALWORLD -> listOfNotNull(parsePalworld(lines.joinToString("\n") { it.text }))
         }
+    }
+
+    // Palworld: código abajo, «EBP01-001», «ETD01-012», «ESOUL-002» (las letras E/B/P/T/D/S/O/U/L delante)
+    private val PW_CODE = Regex("""\b(E[A-Z]{1,4}[0-9OILS]{0,2})\s?[-–—_.]\s?([0-9OILSB]{3})(?![0-9])""")
+
+    private fun parsePalworld(raw: String): ScanQuery? {
+        val t = raw.uppercase()
+        for (m in PW_CODE.findAll(t)) {
+            var pre = m.groupValues[1]
+            // «EBP0I» → «EBP01»: si las dos últimas parecen cifras (alguna lo es), las letras O/I/L/S pasan a 0/1/1/5
+            if (pre.length >= 5 && pre.takeLast(2).any { it.isDigit() } && pre.takeLast(2).all { it.isDigit() || it in "OILS" })
+                pre = pre.dropLast(2) + pre.takeLast(2).map { when (it) { 'O' -> '0'; 'I', 'L' -> '1'; 'S' -> '5'; else -> it } }.joinToString("")
+            val num = m.groupValues[2].map { when (it) { 'O' -> '0'; 'I', 'L' -> '1'; 'S' -> '5'; 'B' -> '8'; else -> it } }.joinToString("")
+            if (pre.length < 3) continue
+            return ScanQuery.ByCode(Game.PALWORLD, "$pre-$num", pre, num)
+        }
+        return null
     }
 
     // Pokémon: abajo a la izquierda «PAL EN 123/193» (desde Escarlata y Púrpura) o solo «123/193»;
@@ -84,6 +102,7 @@ object Parsers {
         return when (game) {
             Game.ONE_PIECE -> parseOnePiece(t)
             Game.DBFW -> parseDbfw(t)
+            Game.PALWORLD -> parsePalworld(t)
             Game.POKEMON -> parsePokemon(t) ?: PK_TYPED.matchEntire(t)?.let {
                 ScanQuery.ByCode(game, it.groupValues[2], it.groupValues[1].uppercase(), it.groupValues[2].trimStart('0').ifEmpty { "0" })
             }

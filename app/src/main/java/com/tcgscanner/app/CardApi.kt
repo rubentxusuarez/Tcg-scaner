@@ -121,6 +121,7 @@ object CardApi {
             Game.LORCANA -> GamesLocal.byCode(Game.LORCANA, q.number, q.set).ifEmpty { lorcanaByCode(q.set, q.number) }
             Game.RIFTBOUND -> GamesLocal.byCode(Game.RIFTBOUND, q.code).ifEmpty { riftboundByCode(q.code) }
             Game.DBFW -> dbfwByCode(q.code)
+            Game.PALWORLD -> CardTrader.palworldByCode(q.code).ifEmpty { GamesLocal.byCode(Game.PALWORLD, q.code) }
             Game.POKEMON -> GamesLocal.pokemonByCode(q.set, q.number, q.code.substringAfter('/', ""))
                 .let { local -> if (local.isEmpty()) emptyList() else pkFull(local.take(6)) }
                 .ifEmpty { pokemonByCode(q.set, q.number, q.code.substringAfter('/', "")) }
@@ -144,6 +145,7 @@ object CardApi {
             Game.RIFTBOUND -> riftboundSets()
             Game.DBFW -> emptyList()
             Game.POKEMON -> pokemonSets()
+            Game.PALWORLD -> CardTrader.palworldSets()
         }
     }
 
@@ -155,6 +157,7 @@ object CardApi {
                 .objects().map { lorcanaCard(it) }
             Game.RIFTBOUND -> riftboundPaged("https://api.riftcodex.com/cards?set_id=${enc(set.code)}&sort=collector_number&size=100", 6)
             Game.POKEMON -> pokemonSetCardsBrief(set.code)
+            Game.PALWORLD -> CardTrader.palworldSetCards(set.code, withPrices = false)
             else -> emptyList()
         }
     }
@@ -168,6 +171,7 @@ object CardApi {
             Game.RIFTBOUND -> riftboundPaged("https://api.riftcodex.com/cards?set_id=${enc(set.code)}&sort=collector_number&size=100", 6)
             Game.DBFW -> emptyList()
             Game.POKEMON -> pokemonSetCards(set.code)
+            Game.PALWORLD -> CardTrader.palworldSetCards(set.code)
         })
     }
 
@@ -196,6 +200,7 @@ object CardApi {
             Game.DBFW -> dbfwByCode(card.number)
             Game.POKEMON -> pokemonSearch(name, 0).filter { it.name.equals(name, true) }.take(40).let { pkFull(it) }
                 .let { l -> if (l.none { it.key == card.key }) pkFull(listOf(card)) + l else l }
+            Game.PALWORLD -> CardTrader.palworldSearch(name).filter { it.name.equals(name, true) }.ifEmpty { listOf(card) }
         })
         val all = (found + Cardmarket.extraVersions(card, found + card)).distinctBy { it.key }
         // La carta de partida siempre la primera
@@ -231,6 +236,7 @@ object CardApi {
             Game.RIFTBOUND -> riftboundByCode(card.number).firstOrNull { it.key == card.key }
             Game.DBFW -> dbfwByCode(card.number).firstOrNull()
             Game.POKEMON -> pokemonCardById(card.apiId)
+            Game.PALWORLD -> CardTrader.palworldRefresh(card)
         } ?: return@io null
         cm(listOf(fresh)).first()
     }
@@ -242,6 +248,7 @@ object CardApi {
         // Sus APIs solo buscan por código: el nombre se busca en el catálogo de Cardmarket
         Game.ONE_PIECE, Game.DBFW -> Cardmarket.searchByName(game, name)
         Game.POKEMON -> pokemonSearch(name)
+        Game.PALWORLD -> CardTrader.palworldSearch(name)
     }
 
     // ================================================================ Pokémon (TCGdex, gratis y sin clave)
