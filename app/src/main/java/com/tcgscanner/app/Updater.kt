@@ -103,7 +103,7 @@ object Updater {
             dir.listFiles()?.forEach { it.delete() }
             val out = File(dir, "TCGLens-${u.build}.apk")
             client.newCall(Request.Builder().url(u.url).header("User-Agent", "TCGLens").build()).execute().use { r ->
-                if (!r.isSuccessful) return null
+                if (!r.isSuccessful) return@withContext null
                 val body = r.body ?: return@withContext null
                 val total = body.contentLength().takeIf { it > 0 } ?: (u.sizeMb * 1_048_576).toLong()
                 body.byteStream().use { input ->
