@@ -114,6 +114,7 @@ object CardTrader {
         val id: Long, val name: String, val expansion: String, val quantity: Int, val props: String,
         val priceText: String, val blueprintId: Long, val scryfallId: String, val description: String,
         val rarity: String = "", val number: String = "", val priceCents: Long = 0,
+        val expansionId: Long = 0,
     )
     data class Order(
         val id: Long, val code: String, val state: String, val zero: Boolean, val buyer: String,
@@ -162,20 +163,75 @@ object CardTrader {
             tracking = ship?.optString("tracking_code").orEmpty().takeIf { it != "null" }.orEmpty(),
             tracked = ship?.optBoolean("tracked") == true,
             items = o.optJSONArray("order_items").objs().map { i ->
+                val cents = itemCents(i)
+                val exp = i.opt("expansion")
                 OrderItem(
-                    id = i.optLong("id"), name = i.optString("name"), expansion = i.optString("expansion").takeIf { it != "null" }.orEmpty(),
+                    id = i.optLong("id"), name = i.optString("name"),
+                    expansion = when (exp) {
+                        is JSONObject -> exp.optString("name_en").ifBlank { exp.optString("name") }
+                        is String -> exp
+                        else -> ""
+                    }.takeIf { it != "null" }.orEmpty(),
+                    expansionId = (exp as? JSONObject)?.optLong("id")?.takeIf { it > 0 } ?: i.optLong("expansion_id"),
                     quantity = i.optInt("quantity", 1), props = propsText(i.opt("properties")),
-                    priceText = i.optString("formatted_price").takeIf { it.isNotBlank() && it != "null" } ?: money(i.opt("seller_price")),
+                    priceText = i.optString("formatted_price").takeIf { it.isNotBlank() && it != "null" }
+                        ?: money(i.opt("seller_price")).ifBlank { if (cents > 0) String.format(java.util.Locale("es", "ES"), "%.2f €", cents / 100.0) else "" },
                     blueprintId = i.optLong("blueprint_id"), scryfallId = i.optString("scryfall_id").takeIf { it != "null" }.orEmpty(),
                     description = i.optString("description").takeIf { it != "null" }.orEmpty(),
                     rarity = i.optJSONObject("properties")?.let { pr ->
                         pr.keys().asSequence().firstOrNull { it.endsWith("rarity") }?.let { pr.optString(it) }
                     }?.takeIf { it != "null" }.orEmpty(),
                     number = i.optJSONObject("properties")?.optString("collector_number")?.takeIf { it != "null" }.orEmpty(),
-                    priceCents = i.optJSONObject("seller_price")?.optLong("cents") ?: 0L,
+                    priceCents = cents,
                 )
             },
         )
+    }
+
+    private var itemKeysLogged = false
+
+    /** Precio de una carta del pedido: CardTrader lo da con distintos nombres según el tipo de pedido. */
+    private fun itemCents(i: JSONObject): Long {
+        for (k in listOf("seller_price", "price", "buyer_price", "unit_price", "seller_unit_price")) {
+            when (val v = i.opt(k)) {
+                is JSONObject -> v.optLong("cents").takeIf { it > 0 }?.let { return it }
+                is Number -> if (v.toDouble() > 0) return if (v is Double || v is Float) Math.round(v.toDouble() * 100) else v.toLong()
+                is String -> v.replace(",", ".").filter { it.isDigit() || it == '.' }.toDoubleOrNull()?.takeIf { it > 0 }?.let { return Math.round(it * 100) }
+            }
+        }
+        for (k in listOf("price_cents", "seller_price_cents", "unit_price_cents")) i.optLong(k).takeIf { it > 0 }?.let { return it }
+        if (!itemKeysLogged) {
+            itemKeysLogged = true
+            AppLog.i("cardtrader", "Carta de pedido sin precio reconocible; campos: " + i.keys().asSequence().joinToString(",") { k ->
+                val v = i.opt(k); if (v is JSONObject || v is JSONArray) k else "$k=${v.toString().take(20)}"
+            })
+        }
+        return 0L
+    }
+
+    /** Imágenes y edición de las cartas de los pedidos que no están en tu stock (vendidas, agotadas…). */
+    suspend fun loadOrderImages(token: String, items: List<OrderItem>) {
+        val missing = items.filter { it.blueprintId > 0 && meta[it.blueprintId]?.image.isNullOrBlank() && it.blueprintId !in tried }
+        if (missing.isEmpty()) return
+        val exps = runCatching { io { gameIds(token); expansions(token) }.associateBy { it.id } }.getOrDefault(emptyMap())
+        val wanted = missing.map { it.blueprintId }.toHashSet()
+        // Por edición: una consulta sirve para todas sus cartas
+        val byExp = HashMap<Long, MutableList<OrderItem>>()
+        for (it in missing) {
+            val eid = it.expansionId.takeIf { e -> e > 0 }
+                ?: exps.values.firstOrNull { e -> it.expansion.isNotBlank() && norm(e.name) == norm(it.expansion) }?.id
+                ?: runCatching { io { expansionIdOf(token, it.blueprintId) } }.getOrDefault(0L)
+            if (eid > 0) byExp.getOrPut(eid) { mutableListOf() } += it else tried += it.blueprintId
+        }
+        for ((eid, list) in byExp) {
+            val found = runCatching { io { blueprints(token, eid) } }.getOrDefault(emptyList()).filter { it.id in wanted }
+            val e = exps[eid]
+            withContext(Dispatchers.Main) {
+                for (bp in found) meta[bp.id] = BpInfo(eid, e?.name.orEmpty(), e?.code.orEmpty(), bp.imageUrl)
+            }
+            list.filter { i -> found.none { it.id == i.blueprintId } }.forEach { tried += it.blueprintId }
+        }
+        withContext(Dispatchers.IO) { saveInfo() }
     }
 
     /** Pedidos en los que eres el vendedor, los más recientes primero. state = null para todos. */

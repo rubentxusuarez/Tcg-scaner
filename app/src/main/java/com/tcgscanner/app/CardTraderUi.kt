@@ -1402,6 +1402,8 @@ fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 else -> CardTrader.orders(vm.ctToken, null)
             }.distinctBy { it.id }.sortedByDescending { it.paidAt }
         } catch (e: Exception) { error = e.message ?: "Error"; orders = emptyList() }
+        // Fotos de las cartas vendidas que ya no están en el stock
+        orders?.let { l -> runCatching { CardTrader.loadOrderImages(vm.ctToken, l.flatMap { it.items }) } }
     }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
@@ -1514,7 +1516,7 @@ fun CtOrdersDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                                 color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 2)
                                             if (it2.description.isNotBlank()) Text(it2.description, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                         }
-                                        Text(it2.priceText, style = MaterialTheme.typography.labelMedium)
+                                        Text(it2.priceText.ifBlank { if (it2.priceCents > 0) euros(it2.priceCents) else "" }, color = Amber, style = MaterialTheme.typography.labelMedium)
                                         Checkbox(checked = ok, onCheckedChange = { v -> setPicked(it2.id, v) })
                                     }
                                 }
@@ -1654,6 +1656,8 @@ private fun ZeroDay(
                     Text(listOf(it2.expansion, it2.rarity.take(1), it2.number.ifBlank { null }?.let { "#$it" } ?: "", it2.props)
                         .filter { it.isNotBlank() }.joinToString(" · "), color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 2)
                 }
+                if (it2.priceCents > 0) Text(euros(it2.priceCents), color = Amber, style = MaterialTheme.typography.labelMedium)
+                else if (it2.priceText.isNotBlank()) Text(it2.priceText, color = Amber, style = MaterialTheme.typography.labelMedium)
                 Checkbox(checked = ok, onCheckedChange = { v -> r.ids.forEach { id -> setPicked(id, v) } })
             }
         }
